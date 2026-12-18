@@ -111,7 +111,6 @@ export function installMock(): void {
     getProfile: async () => profile,
     saveProfile: async (next) => { profile = next },
     previewResume: async () => {},
-    openLogs: async () => {},
     getSettings: async () => settings,
     async saveSettings({ apiKey, emailPassword, ...patch }) {
       settings = { ...settings, ...patch }

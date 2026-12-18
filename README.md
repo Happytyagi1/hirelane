@@ -52,7 +52,7 @@ Everything is stored on your computer in `%APPDATA%\Hirelane`. The API key, the 
 - To the employer's site: the application.
 - To Claude: your profile and saved answers, the job page, and emails that look like replies to an application. Other emails are not sent.
 
-Each run also writes a detailed log, with pictures before and after submitting, to `%APPDATA%\Hirelane\logs` (**Settings, Logs**). Logs contain your answers, so read one before you share it. Passwords, the API key and emailed codes are left out, and logs older than 90 days are deleted.
+Each run also writes a detailed log, with pictures before and after submitting, to `%APPDATA%\Hirelane\logs`. Logs contain your answers, so read one before you share it. Passwords, the API key and emailed codes are left out, and logs older than 90 days are deleted.
 
 ## How it works
 

@@ -56,7 +56,6 @@ export interface Api {
   copyLoginPassword(host: string): Promise<void>
   deleteLogin(host: string): Promise<void>
   openExternal(url: string): Promise<void>
-  openLogs(): Promise<void>
 }
 
 /** Pushed from the main process. */
@@ -74,7 +73,7 @@ export const API_METHODS = [
   'respond', 'setBrowserBounds', 'browserNavigate', 'listUpdates', 'markUpdateRead', 'syncEmail',
   'getEmailState', 'getProfile', 'saveProfile', 'previewResume', 'getSettings', 'saveSettings',
   'testClaude', 'testEmail', 'listAnswers', 'saveAnswer', 'deleteAnswer',
-  'listLogins', 'copyLoginPassword', 'deleteLogin', 'openExternal', 'openLogs'
+  'listLogins', 'copyLoginPassword', 'deleteLogin', 'openExternal'
 ] as const satisfies readonly (keyof Api)[]
 
 export type HirelaneBridge = Api & {

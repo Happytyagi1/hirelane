@@ -165,8 +165,7 @@ export function registerApi(deps: Deps): void {
     openExternal: async (url) => {
       if (!/^https?:\/\//i.test(url)) throw new Error('Only web links can be opened.')
       await shell.openExternal(url)
-    },
-    openLogs: async () => open(logs.dir)
+    }
   }
 
   for (const name of API_METHODS) {
