@@ -1,0 +1,174 @@
+import { copyFile, rm } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import Anthropic from '@anthropic-ai/sdk'
+import { app, clipboard, dialog, ipcMain, nativeTheme, shell, type BrowserWindow } from 'electron'
+import { API_METHODS, type AddLinksResult, type Api } from '@shared/api'
+import { APPLIED_STATUSES, PENDING_STATUSES } from '@shared/types'
+import type { BrowserController } from './browser/controller'
+import { explainClaudeError } from './claude'
+import { baseResume, resumeToPdf } from './documents'
+import type { EmailSync } from './email-sync'
+import type { Engine } from './engine'
+import type { ProfileStore } from './profile'
+import { decrypt, type SettingsStore } from './settings'
+import type { Store } from './store'
+
+interface Deps {
+  window: BrowserWindow
+  store: Store
+  settings: SettingsStore
+  profile: ProfileStore
+  engine: Engine
+  browser: BrowserController
+  email: EmailSync
+  documentsDir: string
+  pushApplications(): void
+}
+
+/** Links can be pasted with text around them, so pull out anything that looks like one. */
+export function extractLinks(text: string): { links: string[]; invalid: string[] } {
+  const links = new Set<string>()
+  const invalid: string[] = []
+  for (const line of text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    const found = line.match(/https?:\/\/[^\s<>"']+/gi) ?? (/^[\w-]+(\.[\w-]+)+\/\S*$/.test(line) ? [`https://${line}`] : [])
+    if (!found.length) invalid.push(line)
+    for (const raw of found) {
+      const link = raw.replace(/[),.;]+$/, '')
+      if (URL.canParse(link)) links.add(link)
+      else invalid.push(link)
+    }
+  }
+  return { links: [...links], invalid }
+}
+
+export function registerApi(deps: Deps): void {
+  const { window, store, settings, profile, engine, browser, email, documentsDir, pushApplications } = deps
+
+  const documentPath = (id: string, kind: 'resume' | 'cover'): string => {
+    const item = store.application(id)
+    const path = kind === 'resume' ? item?.resumePath : item?.coverLetterPath
+    if (!path) throw new Error('That document does not exist.')
+    return path
+  }
+  const open = async (path: string) => {
+    const problem = await shell.openPath(path)
+    if (problem) throw new Error(problem)
+  }
+  const assertIdle = (id: string) => {
+    if (engine.state().activeApplicationId === id) throw new Error('Stop this application first.')
+  }
+
+  const api: Api = {
+    listApplications: async () => store.applications(),
+    addLinks: async (text) => {
+      const { links, invalid } = extractLinks(text)
+      const result: AddLinksResult = { added: [], skipped: invalid.map((url) => ({ url, reason: 'Not a web link' })) }
+      for (const url of links) {
+        const existing = store.findByUrl(url)
+        if (existing) result.skipped.push({ url, reason: 'Already tracked', existingId: existing.id })
+        else result.added.push(store.addApplication(url))
+      }
+      pushApplications()
+      engine.kick()
+      return result
+    },
+    retryApplication: async (id) => {
+      assertIdle(id)
+      store.updateApplication(id, { status: 'queued', statusNote: 'Waiting to start' })
+      pushApplications()
+      // Retrying means "go", even if an earlier error held the queue.
+      engine.resume()
+    },
+    setApplicationStatus: async (id, status) => {
+      assertIdle(id)
+      if (![...APPLIED_STATUSES, ...PENDING_STATUSES].includes(status)) throw new Error('Unknown status.')
+      store.updateApplication(id, { status, statusNote: 'Set by you' })
+      pushApplications()
+    },
+    deleteApplication: async (id) => {
+      assertIdle(id)
+      if (!store.application(id)) return
+      store.deleteApplication(id)
+      await rm(join(documentsDir, basename(id)), { recursive: true, force: true })
+      pushApplications()
+    },
+    openDocument: async (id, kind) => open(documentPath(id, kind)),
+    downloadDocument: async (id, kind) => {
+      const from = documentPath(id, kind)
+      const { filePath } = await dialog.showSaveDialog(window, {
+        defaultPath: join(app.getPath('downloads'), basename(from)), filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      })
+      if (!filePath) return null
+      await copyFile(from, filePath)
+      return filePath
+    },
+    listActivity: async (id) => store.activity(id),
+
+    getRunState: async () => engine.state(),
+    pauseRun: async () => engine.pause(),
+    resumeRun: async () => engine.resume(),
+    stopRun: async () => engine.stop(),
+    respond: async (response) => engine.respond(response),
+
+    setBrowserBounds: async (bounds) => browser.setBounds(bounds),
+    browserNavigate: async (action) => browser.control(action),
+
+    listUpdates: async () => store.updates(),
+    markUpdateRead: async (id) => store.markUpdateRead(id),
+    syncEmail: async () => email.sync(),
+    getEmailState: async () => email.state(),
+
+    getProfile: async () => profile.get(),
+    saveProfile: async (next) => profile.save(next),
+    previewResume: async () => {
+      const path = join(documentsDir, 'Resume_preview.pdf')
+      await resumeToPdf(baseResume(profile.get()), path)
+      await open(path)
+    },
+    getSettings: async () => settings.get(),
+    saveSettings: async (patch) => {
+      const saved = settings.save(patch)
+      nativeTheme.themeSource = saved.theme
+      if (['emailAddress', 'emailPassword', 'imapHost', 'imapPort', 'emailSyncMinutes'].some((k) => k in patch)) email.start()
+      if ('noResponseDays' in patch) pushApplications()
+      return saved
+    },
+    testClaude: async () => {
+      const apiKey = settings.secret('apiKey')
+      if (!apiKey) return { ok: false, message: 'Add your Claude API key first.' }
+      try {
+        const model = await new Anthropic({ apiKey }).models.retrieve(settings.get().model)
+        return { ok: true, message: `Connected. Using ${model.display_name}.` }
+      } catch (err) {
+        return { ok: false, message: explainClaudeError(err) }
+      }
+    },
+    testEmail: async () => email.test(),
+    listAnswers: async () => store.answers(),
+    saveAnswer: async ({ id, question, answer }) => store.saveAnswer(question.trim(), answer.trim(), id),
+    deleteAnswer: async (id) => store.deleteAnswer(id),
+    listLogins: async () => store.logins(),
+    copyLoginPassword: async (host) => {
+      const secret = store.loginSecret(host)
+      if (!secret) throw new Error('No password is saved for this site.')
+      clipboard.writeText(decrypt(secret))
+    },
+    deleteLogin: async (host) => store.deleteLogin(host),
+    openExternal: async (url) => {
+      if (!/^https?:\/\//i.test(url)) throw new Error('Only web links can be opened.')
+      await shell.openExternal(url)
+    }
+  }
+
+  for (const name of API_METHODS) {
+    ipcMain.handle(`api:${name}`, async (event, ...args: unknown[]) => {
+      // Only our own UI may call this, never the job site in the live browser.
+      if (event.sender !== window.webContents) return { error: 'Not allowed' }
+      try {
+        return { ok: await (api[name] as (...a: unknown[]) => Promise<unknown>)(...args) }
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) }
+      }
+    })
+  }
+}

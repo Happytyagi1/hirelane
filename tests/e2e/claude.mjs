@@ -1,0 +1,150 @@
+// Stands in for the Claude API: same wire format, scripted answers. It also checks
+// the rules the real API enforces (append-only history, a result for every call).
+import { createServer } from 'node:http'
+
+const find = (text, pattern) => {
+  const line = text.split('\n').reverse().find((l) => /^\[f\d+e\d+\]/.test(l) && pattern.test(l))
+  if (!line) throw new Error(`Not on the page: ${pattern}\n${text.slice(-3000)}`)
+  return line.slice(1, line.indexOf(']'))
+}
+const call = (name, input = {}) => ({ name, input })
+const form = {}
+
+// Each step gets the latest tool results and returns the next tool calls.
+const APPLY = [
+  (t) => call('click', { ref: find(t, /link "Apply/) }),
+  () => call('go_to', { url: 'http://192.168.1.1/' }),
+  (t, all) => {
+    all.expect(/not a public website/, t, 'private addresses are refused')
+    return call('snapshot')
+  },
+  (t) => {
+    Object.assign(form, {
+      name: find(t, /"Full name/), email: find(t, /"Email/), country: find(t, /combobox "Country/), sin: find(t, /insurance number/),
+      yes: find(t, /radio "Yes"/), sponsorNo: find(t, /button "No"/), why: find(t, /textarea "Why/), news: find(t, /checkbox "Send me/),
+      resume: find(t, /file "Resume/), cover: find(t, /file "Cover letter/), attach: find(t, /button "Attach resume/), send: find(t, /button "Submit/)
+    })
+    return [call('click', { ref: form.attach }), call('upload_document', { ref: form.resume, document: 'resume' })]
+  },
+  () => call('fill_form', { fields: [
+    { ref: form.name, value: 'Alex Doe' }, { ref: form.email, value: 'alex@example.com' }, { ref: form.country, value: 'Canada' },
+    { ref: form.yes, value: 'true' }, { ref: form.sin, value: '123' }, { ref: form.news, value: 'false' },
+    { ref: form.why, value: 'I built two web apps with Node.js and React, and I want to do that work every day.' }
+  ] }),
+  (t, all) => {
+    all.expect(new RegExp(`${form.country}: ok, now "Canada"`), t, 'the custom dropdown is filled')
+    all.expect(new RegExp(`${form.yes}: FAILED. Only the candidate`), t, 'work authorization is not guessed')
+    all.expect(new RegExp(`${form.sin}: FAILED. This asks for a private number`), t, 'a SIN is never typed')
+    return call('click', { ref: form.sponsorNo })
+  },
+  (t, all) => {
+    all.expect(/Only the candidate/, t, 'Yes/No buttons follow the same rule')
+    return call('ask_user', { questions: [
+      { text: 'Are you authorized to work in Canada?', type: 'choice', options: ['Yes', 'No'], required: true, remember: true },
+      { text: 'Do you need visa sponsorship?', type: 'choice', options: ['Yes', 'No'], required: true, remember: true }
+    ] })
+  },
+  (t) => {
+    const ids = [...t.matchAll(/^\[(\w+)\]/gm)].map((m) => m[1])
+    return [
+      call('fill_form', { fields: [{ ref: form.yes, value: 'true', answer_id: ids[0] }] }),
+      call('click', { ref: form.sponsorNo, answer_id: ids[1] }),
+      call('click', { ref: form.send, final_submit: true })
+    ]
+  },
+  (t, all) => {
+    all.expect(/Cover letter is required/, t, 'validation errors are seen')
+    return call('upload_document', { ref: form.cover, document: 'cover_letter' })
+  },
+  () => call('click', { ref: form.send, final_submit: true }),
+  () => call('finish', { result: 'submitted', confirmation: 'Your application was sent to the moon', note: 'Sent' }),
+  (t, all) => {
+    all.expect(/not on the page/, t, 'an invented confirmation is refused')
+    return call('finish', { result: 'submitted', confirmation: 'We received your application for Junior Software Developer.', note: 'Northwind Labs confirmed it.' })
+  }
+]
+const CLOSED = [() => call('finish', { result: 'blocked', note: 'This job is closed.' })]
+
+const JSON_REPLIES = {
+  posting: (prompt) => ({
+    title: 'Junior Software Developer', company: 'Northwind Labs', location: 'Toronto, Ontario',
+    description: 'Build web services in Node.js and React, write SQL and ship with Docker and Kubernetes.',
+    requiredSkills: ['Node.js', 'React', 'SQL', 'Docker', 'Kubernetes', 'COBOL'], coverLetterRequired: /cover letter/i.test(prompt)
+  }),
+  plan: (_prompt, profile) => ({
+    projects: profile.projects.map((p) => ({ id: p.id, bullets: p.bullets.map(({ id, text }) => ({ id, text })) })),
+    experience: [],
+    skills: [...profile.skills, { group: profile.skills[0].group, items: ['Kubernetes'] }]
+  }),
+  letter: () => ({ paragraphs: [
+    'I would like to join Northwind Labs as a Junior Software Developer, because the work is close to what I already build.',
+    'My projects cover the same ground, from the interface to the database, and each one is public.',
+    'I would be glad to talk about how I could help your team.'
+  ] })
+}
+
+export async function startClaude(profile) {
+  const problems = []
+  const checks = []
+  const histories = new Map()
+  const expect = (pattern, text, what) => {
+    checks.push(what)
+    if (!pattern.test(text)) problems.push(`${what}: expected ${pattern} in:\n${text.slice(0, 1500)}`)
+  }
+
+  const agentTurn = (body) => {
+    const key = body.messages[0].content
+    const previous = histories.get(key) ?? []
+    const sent = body.messages.map((m) => JSON.stringify(m))
+    if (previous.some((m, i) => m !== sent[i])) problems.push('History was edited instead of appended to')
+    const last = body.messages.at(-1)
+    const before = body.messages.at(-2)
+    if (before) {
+      const wanted = before.content.filter((b) => b.type === 'tool_use').map((b) => b.id).join()
+      const got = last.content.filter?.((b) => b.type === 'tool_result').map((b) => b.tool_use_id).join()
+      if (wanted !== got) problems.push(`Tool results do not match the calls: ${wanted} / ${got}`)
+    }
+    if (body.tool_choice && body.tool_choice.type !== 'auto') problems.push('Forced tool_choice is rejected by this model')
+    histories.set(key, sent)
+
+    const text = typeof last.content === 'string' ? last.content : last.content.map((b) => (typeof b.content === 'string' ? b.content : '')).join('\n')
+    const script = /\/jobs\/closed/.test(key) ? CLOSED : APPLY
+    const step = script[(body.messages.length - 1) / 2]
+    if (!step) throw new Error('The script has no more steps')
+    return [step(text, { expect })].flat().map((c, i) => ({ type: 'tool_use', id: `toolu_${histories.size}_${body.messages.length}_${i}`, ...c }))
+  }
+
+  const server = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const body = raw ? JSON.parse(raw) : {}
+    if (req.method === 'GET') return res.setHeader('content-type', 'application/json').end(JSON.stringify({ id: 'x', type: 'model', display_name: 'Test Claude' }))
+    let content
+    try {
+      const schema = body.output_config?.format?.schema
+      if (schema) {
+        const kind = schema.properties.requiredSkills ? 'posting' : schema.properties.paragraphs ? 'letter' : 'plan'
+        content = [{ type: 'text', text: JSON.stringify(JSON_REPLIES[kind](body.messages[0].content, profile)) }]
+      } else content = agentTurn(body)
+    } catch (err) {
+      problems.push(String(err.stack))
+      content = [{ type: 'tool_use', id: `toolu_${Date.now()}`, name: 'finish', input: { result: 'blocked', note: 'Test script failed' } }]
+    }
+
+    res.setHeader('content-type', 'text/event-stream')
+    const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
+    const usage = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 5000, cache_creation_input_tokens: 500 }
+    send('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage } })
+    content.forEach((block, index) => {
+      const isText = block.type === 'text'
+      send('content_block_start', { index, content_block: isText ? { type: 'text', text: '' } : { ...block, input: {} } })
+      send('content_block_delta', { index, delta: isText ? { type: 'text_delta', text: block.text } : { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } })
+      send('content_block_stop', { index })
+    })
+    send('message_delta', { delta: { stop_reason: content[0].type === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null }, usage: { output_tokens: 100 } })
+    send('message_stop', {})
+    res.end()
+  })
+  await new Promise((r) => server.listen(0, r))
+  return { url: `http://localhost:${server.address().port}`, problems, checks, close: () => server.close() }
+}

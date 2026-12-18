@@ -140,7 +140,9 @@ export class BrowserController {
         const snap = await this.run<{ width: number; height: number; items: PageItem[] }>(frame, 'snapshot()', 8000)
         if (frame !== this.wc.mainFrame && (snap.width < 60 || snap.height < 40 || /recaptcha|hcaptcha|turnstile/i.test(frame.url))) return []
         return snap.items.map((item) => (item.n ? { ...item, ref: `${id}e${item.n}` } : item))
-      } catch {
+      } catch (err) {
+        // Embedded ads and trackers may fail; the page itself may not.
+        if (frame === this.wc.mainFrame) throw err
         return []
       }
     }))
@@ -148,7 +150,11 @@ export class BrowserController {
   }
 
   async text(): Promise<string> {
-    const parts = await Promise.all(this.liveFrames().map(([, frame]) => this.run<string>(frame, 'text()', 8000).catch(() => '')))
+    const parts = await Promise.all(this.liveFrames().map(([, frame]) =>
+      this.run<string>(frame, 'text()', 8000).catch((err) => {
+        if (frame === this.wc.mainFrame) throw err
+        return ''
+      })))
     return parts.filter(Boolean).join('\n\n')
   }
 

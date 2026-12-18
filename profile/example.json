@@ -1,0 +1,69 @@
+{
+  "name": "Alex Doe",
+  "email": "alex@example.com",
+  "phone": "(555) 555-0100",
+  "location": "Toronto, Ontario",
+  "links": [
+    { "label": "GitHub", "url": "https://example.com/alex-github" },
+    { "label": "LinkedIn", "url": "https://example.com/alex-linkedin" }
+  ],
+  "education": [
+    {
+      "school": "Example College",
+      "location": "Toronto, Ontario",
+      "credential": "Diploma, Computer Programming",
+      "dates": "September 2024 - April 2026",
+      "coursework": ["Data Structures", "Web Development", "Databases"]
+    }
+  ],
+  "experience": [
+    {
+      "id": "example-shop-developer",
+      "title": "Junior Developer (Co-op)",
+      "company": "Example Shop Inc.",
+      "location": "Toronto, Ontario",
+      "dates": "May 2025 - August 2025",
+      "bullets": [
+        { "id": "example-shop-load-time", "text": "Cut product page load time by 30% by compressing images and caching 12 database queries" }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "recipe-finder",
+      "name": "Recipe Finder",
+      "tech": ["React", "Node.js", "PostgreSQL"],
+      "date": "March 2026",
+      "links": [
+        { "label": "Live Demo", "url": "https://example.com/recipe-finder" },
+        { "label": "GitHub", "url": "https://example.com/alex-github/recipe-finder" }
+      ],
+      "bullets": [
+        { "id": "recipe-finder-search", "text": "Built a recipe search app that returns results in under 200 ms from 5,000 recipes by indexing ingredients in PostgreSQL" },
+        { "id": "recipe-finder-tests", "text": "Prevented regressions with 40 automated tests that run on every pull request" }
+      ]
+    },
+    {
+      "id": "budget-tracker",
+      "name": "Budget Tracker",
+      "tech": ["Python", "Flask", "SQLite"],
+      "date": "",
+      "links": [
+        { "label": "GitHub", "url": "https://example.com/alex-github/budget-tracker" }
+      ],
+      "bullets": [
+        { "id": "budget-tracker-import", "text": "Saved manual entry by importing bank statements in 3 CSV formats and sorting each expense into 1 of 10 categories" },
+        { "id": "budget-tracker-reports", "text": "Created monthly spending reports with 4 chart types using Flask and SQLite" }
+      ]
+    }
+  ],
+  "certifications": [
+    { "name": "Example Cloud Fundamentals", "issuer": "Example Institute", "date": "January 2026" }
+  ],
+  "skills": [
+    { "group": "Languages", "items": ["Python", "JavaScript", "SQL"] },
+    { "group": "Frameworks", "items": ["React", "Node.js", "Flask"] },
+    { "group": "Tools", "items": ["Git", "Docker", "PostgreSQL", "SQLite"] }
+  ],
+  "claimPostingSkills": false
+}

@@ -1,0 +1,114 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { app, BrowserWindow, nativeTheme, Notification, shell } from 'electron'
+import type { ApiEvents } from '@shared/api'
+import { BrowserController } from './browser/controller'
+import { EmailSync } from './email-sync'
+import { Engine } from './engine'
+import { registerApi } from './ipc'
+import { ProfileStore } from './profile'
+import { SettingsStore } from './settings'
+import { Store } from './store'
+
+// Tests run against a throwaway folder.
+if (process.env['HIRELANE_DATA_DIR']) app.setPath('userData', process.env['HIRELANE_DATA_DIR'])
+app.setAppUserModelId('com.happytyagi.hirelane')
+
+const BAR = { light: { color: '#00000000', symbolColor: '#1c2b2a' }, dark: { color: '#00000000', symbolColor: '#e6edec' } }
+const bar = () => ({ ...(nativeTheme.shouldUseDarkColors ? BAR.dark : BAR.light), height: 40 })
+
+let window: BrowserWindow | null = null
+
+function emit<K extends keyof ApiEvents>(event: K, payload: ApiEvents[K]): void {
+  if (window && !window.isDestroyed()) window.webContents.send(`event:${event}`, payload)
+}
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 1000, minHeight: 640, show: false,
+    title: 'Hirelane', titleBarStyle: 'hidden', titleBarOverlay: bar(),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111817' : '#f6f8f7',
+    webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true }
+  })
+  win.once('ready-to-show', () => win.show())
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  nativeTheme.on('updated', () => { if (!win.isDestroyed()) win.setTitleBarOverlay(bar()) })
+  return win
+}
+
+function attention(title: string): void {
+  if (!window || window.isFocused()) return
+  window.flashFrame(true)
+  const note = new Notification({ title: 'Hirelane needs you', body: title })
+  note.on('click', () => { window?.show(); window?.focus() })
+  note.show()
+}
+
+async function start(): Promise<void> {
+  const userData = app.getPath('userData')
+  const documentsDir = join(userData, 'documents')
+  mkdirSync(documentsDir, { recursive: true })
+
+  const settings = new SettingsStore(() => store)
+  const store: Store = new Store(join(userData, 'hirelane.sqlite'), () => settings.get().noResponseDays)
+  settings.load()
+  store.recoverInterrupted()
+  const profile = new ProfileStore(store)
+  nativeTheme.themeSource = settings.get().theme
+
+  window = createWindow()
+  window.on('focus', () => window?.flashFrame(false))
+
+  const pushApplications = () => emit('applications', store.applications())
+  const email = new EmailSync(store, settings, {
+    onState: (state) => emit('email', state),
+    onUpdates: () => { emit('updates', store.updates()); pushApplications() }
+  })
+  const browser = new BrowserController(window, (state) => {
+    engine.browserState = state
+    engine.push()
+  })
+  const engine: Engine = new Engine({
+    store, settings, documentsDir,
+    browser: () => browser,
+    profile: () => profile.get(),
+    emailConfig: () => email.config(),
+    onRun: (state) => emit('run', state),
+    onActivity: (entry) => emit('activity', entry),
+    onApplications: pushApplications,
+    onAttention: attention
+  })
+
+  registerApi({ window, store, settings, profile, engine, browser, email, documentsDir, pushApplications })
+
+  app.on('before-quit', () => {
+    engine.shutdown()
+    email.stop()
+  })
+  app.on('will-quit', () => store.close())
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl && !app.isPackaged) await window.loadURL(devUrl)
+  else await window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+
+  email.start()
+  engine.kick()
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore()
+    window?.focus()
+  })
+  app.on('window-all-closed', () => app.quit())
+  void app.whenReady().then(start).catch((err) => {
+    console.error(err)
+    app.exit(1)
+  })
+}

@@ -68,8 +68,7 @@ export class ApplicationRun {
 
     ctx.log('navigate', `Opening ${new URL(app.url).host}`)
     await ctx.browser.goto(app.url)
-    const pageText = await ctx.browser.text()
-    await ctx.gate()
+    const pageText = await this.readPosting()
 
     ctx.log('info', 'Reading the job posting')
     this.posting = await analyzePosting(claude, pageText, app.url)
@@ -93,6 +92,18 @@ export class ApplicationRun {
       profile: ctx.profile, resume: tailored.resume, posting: this.posting, answers, url: app.url,
       page: await this.look(), submitClicked: ctx.store.submitWasClicked(app.id)
     }))
+  }
+
+  /** Many job sites draw the posting with JavaScript after loading. */
+  private async readPosting(): Promise<string> {
+    const deadline = Date.now() + 12_000
+    for (;;) {
+      await this.ctx.gate()
+      const text = await this.ctx.browser.text()
+      if (text.length > 200 || (text.length > 20 && Date.now() > deadline - 8000)) return text
+      if (Date.now() > deadline) throw new Error('The page is empty. Check that the link still works.')
+      await new Promise((r) => setTimeout(r, 400))
+    }
   }
 
   private async folder(): Promise<string> {
