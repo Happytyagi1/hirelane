@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto'
+import Anthropic from '@anthropic-ai/sdk'
+import type {
+  ActivityEntry, ActivityKind, BrowserState, InputRequest, InputResponse, Profile, RunState
+} from '@shared/types'
+import { ApplicationRun } from './agent/runner'
+import type { BrowserController } from './browser/controller'
+import { explainClaudeError } from './claude'
+import { findVerificationCode, type EmailConfig } from './email'
+import { decrypt, encrypt, type SettingsStore } from './settings'
+import type { Store } from './store'
+
+class Stopped extends Error {
+  constructor() { super('Stopped by you') }
+}
+
+export interface EngineDeps {
+  store: Store
+  settings: SettingsStore
+  browser(): BrowserController
+  profile(): Profile
+  emailConfig(): EmailConfig | null
+  documentsDir: string
+  onRun(state: RunState): void
+  onActivity(entry: ActivityEntry): void
+  onApplications(): void
+  /** The user is needed; the window may be in the background. */
+  onAttention(title: string): void
+}
+
+/** Works through the queue, one application at a time. */
+export class Engine {
+  browserState: BrowserState = { url: '', title: '', loading: false, canGoBack: false, canGoForward: false }
+
+  private activeId: string | null = null
+  private paused = false
+  private closing = false
+  private cost = 0
+  private request: InputRequest | null = null
+  private answer: { resolve(r: InputResponse): void; reject(e: Error): void } | null = null
+  private abort: AbortController | null = null
+  private waiting: (() => void)[] = []
+
+  constructor(private deps: EngineDeps) {}
+
+  state(): RunState {
+    return {
+      activeApplicationId: this.activeId, paused: this.paused, request: this.request,
+      browser: this.browserState, costUsd: this.cost
+    }
+  }
+
+  push(): void {
+    if (!this.closing) this.deps.onRun(this.state())
+  }
+
+  pause(): void {
+    this.paused = true
+    this.push()
+  }
+
+  resume(): void {
+    this.paused = false
+    this.release()
+    this.push()
+    this.kick()
+  }
+
+  stop(): void {
+    this.abort?.abort(new Stopped())
+    this.answer?.reject(new Stopped())
+    this.release()
+  }
+
+  shutdown(): void {
+    this.closing = true
+    this.stop()
+  }
+
+  respond(response: InputResponse): void {
+    if (this.request?.id !== response.requestId) return
+    if (response.action === 'cancel') this.stop()
+    else this.answer?.resolve(response)
+  }
+
+  /** Start the next queued application if nothing is running. */
+  kick(): void {
+    if (this.activeId || this.paused || this.closing) return
+    const next = this.deps.store.nextQueued()
+    if (!next) return
+    this.activeId = next.id
+    void this.work(next.id)
+      .catch((err) => console.error('Run failed:', err))
+      .finally(() => {
+        this.activeId = null
+        this.abort = null
+        if (this.closing) return
+        this.push()
+        this.deps.onApplications()
+        this.kick()
+      })
+  }
+
+  private release(): void {
+    for (const go of this.waiting.splice(0)) go()
+  }
+
+  private async work(id: string): Promise<void> {
+    const { deps } = this
+    const { store, settings } = deps
+    const abort = (this.abort = new AbortController())
+    this.cost = 0
+    const log = (kind: ActivityKind, text: string) => {
+      if (!this.closing) deps.onActivity(store.addActivity(id, kind, text))
+    }
+    store.updateApplication(id, { status: 'running', statusNote: 'Applying now' })
+    deps.onApplications()
+    this.push()
+
+    const apiKey = settings.secret('apiKey')
+    try {
+      if (!apiKey) throw new Error('Add your Claude API key in Settings, then retry.')
+      const run = new ApplicationRun(store.application(id)!, {
+        client: new Anthropic({ apiKey, maxRetries: 4 }),
+        settings: settings.get(),
+        profile: deps.profile(),
+        browser: deps.browser(),
+        documentsDir: deps.documentsDir,
+        signal: abort.signal,
+        changed: deps.onApplications,
+        store, log, encrypt, decrypt,
+        gate: () => this.gate(abort.signal),
+        ask: (request) => this.ask(id, { ...request, id: randomUUID(), applicationId: id } as InputRequest, abort.signal),
+        addCost: (usd) => {
+          this.cost += usd
+          this.push()
+        },
+        emailCode: async (hint, since) => {
+          const config = deps.emailConfig()
+          return config ? findVerificationCode(config, hint, since, 90_000, abort.signal) : null
+        }
+      })
+      const { result, note } = await run.run()
+      const sent = result === 'submitted'
+      store.updateApplication(id, { status: sent ? 'applied' : 'failed', statusNote: note })
+      log(sent ? 'success' : 'error', sent ? 'Application sent' : note)
+    } catch (err) {
+      if (this.closing) return // recoverInterrupted() handles it at the next start
+      const stopped = abort.signal.aborted
+      const reason = stopped ? 'Stopped by you' : explainClaudeError(err)
+      store.updateApplication(id, {
+        status: stopped ? 'paused' : 'failed',
+        statusNote: store.submitWasClicked(id) ? 'May already be sent. Check before retrying.' : reason
+      })
+      log(stopped ? 'info' : 'error', reason)
+      // A bad key or an outage would fail every other job too, so hold the queue.
+      if (!stopped && (!apiKey || err instanceof Anthropic.APIError)) this.paused = true
+    }
+  }
+
+  private async gate(signal: AbortSignal): Promise<void> {
+    while (this.paused && !signal.aborted) await new Promise<void>((resolve) => this.waiting.push(resolve))
+    if (signal.aborted) throw new Stopped()
+  }
+
+  private async ask(id: string, request: InputRequest, signal: AbortSignal): Promise<InputResponse> {
+    if (signal.aborted) throw new Stopped()
+    const { store, onApplications, onAttention } = this.deps
+    this.request = request
+    store.updateApplication(id, {
+      status: 'needs_input',
+      statusNote: request.kind === 'review' ? 'Waiting for your review' : 'Waiting for your answer'
+    })
+    const answered = new Promise<InputResponse>((resolve, reject) => { this.answer = { resolve, reject } })
+    onApplications()
+    this.push()
+    onAttention(request.title)
+    try {
+      const response = await answered
+      store.updateApplication(id, { status: 'running', statusNote: 'Applying now' })
+      return response
+    } finally {
+      this.request = null
+      this.answer = null
+      if (!this.closing) {
+        onApplications()
+        this.push()
+      }
+    }
+  }
+}

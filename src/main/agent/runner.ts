@@ -1,0 +1,404 @@
+import { randomBytes, randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import Anthropic from '@anthropic-ai/sdk'
+import type {
+  ActivityKind, Application, CoverLetterContent, InputRequest, InputResponse, JobPosting, Profile, Settings
+} from '@shared/types'
+import type { BrowserController } from '../browser/controller'
+import { costOf, createClaude } from '../claude'
+import { analyzePosting, coverLetterToPdf, resumeToPdf, tailorResume, writeCoverLetter } from '../documents'
+import type { Store } from '../store'
+import { formatSnapshot, isForbiddenField, looksLikeFinalSubmit, needsCandidateAnswer, pageContains } from './format'
+import { firstMessage, SYSTEM } from './prompt'
+import { toolDefinitions, TOOLS, type ToolInput, type ToolName } from './tools'
+
+const MAX_STEPS = 120
+
+type WithoutIds<R> = R extends InputRequest ? Omit<R, 'id' | 'applicationId'> : never
+export type NewRequest = WithoutIds<InputRequest>
+
+export interface RunContext {
+  client: Anthropic
+  settings: Settings
+  profile: Profile
+  browser: BrowserController
+  store: Store
+  documentsDir: string
+  signal: AbortSignal
+  /** Resolves at once, or when the user resumes; rejects when stopped. */
+  gate(): Promise<void>
+  ask(request: NewRequest): Promise<InputResponse>
+  log(kind: ActivityKind, text: string): void
+  addCost(usd: number): void
+  changed(): void
+  emailCode(hint: string, since: Date): Promise<string | null>
+  encrypt(text: string): Uint8Array
+  decrypt(data: Uint8Array): string
+}
+
+export interface RunResult {
+  result: 'submitted' | 'blocked'
+  note: string
+}
+
+type ToolOutput = Anthropic.Beta.BetaToolResultBlockParam['content']
+
+const NAVIGATION_LABEL = /next|continue|back|submit|apply|save|upload|attach|add|remove|sign|create|edit|close|cancel/i
+
+const fileSafe = (s: string) =>
+  s.normalize('NFKD').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 40)
+const short = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
+
+/** One application, from opening the link to the confirmation page. */
+export class ApplicationRun {
+  private posting!: JobPosting
+  private coverLetter: CoverLetterContent | null = null
+  private answerIds = new Set<string>()
+  private filled = new Map<string, string>()
+  private startedAt = new Date()
+  private unconfirmed = 0
+
+  constructor(private app: Application, private ctx: RunContext) {}
+
+  async run(): Promise<RunResult> {
+    const { ctx, app } = this
+    const claude = createClaude(ctx.client, ctx.settings.model, ctx.addCost)
+
+    ctx.log('navigate', `Opening ${new URL(app.url).host}`)
+    await ctx.browser.goto(app.url)
+    const pageText = await ctx.browser.text()
+    await ctx.gate()
+
+    ctx.log('info', 'Reading the job posting')
+    this.posting = await analyzePosting(claude, pageText, app.url)
+    const { company, title, location } = this.posting
+    ctx.store.updateApplication(app.id, { company, title, location })
+    ctx.changed()
+    await ctx.gate()
+
+    ctx.log('info', 'Tailoring your resume')
+    const tailored = await tailorResume(claude, ctx.profile, this.posting)
+    const resumePath = join(await this.folder(), this.fileName('Resume'))
+    await resumeToPdf(tailored.resume, resumePath)
+    ctx.store.updateApplication(app.id, { resumePath, addedSkills: tailored.addedSkills, changes: tailored.changes })
+    ctx.changed()
+    ctx.log('success', 'Resume ready')
+    await ctx.gate()
+
+    const answers = ctx.store.answers()
+    for (const a of answers) this.answerIds.add(a.id)
+    return this.loop(firstMessage({
+      profile: ctx.profile, resume: tailored.resume, posting: this.posting, answers, url: app.url,
+      page: await this.look(), submitClicked: ctx.store.submitWasClicked(app.id)
+    }))
+  }
+
+  private async folder(): Promise<string> {
+    const dir = join(this.ctx.documentsDir, this.app.id)
+    await mkdir(dir, { recursive: true })
+    return dir
+  }
+
+  private fileName(kind: string): string {
+    return `${[fileSafe(this.ctx.profile.name), kind, fileSafe(this.posting.company)].filter(Boolean).join('_')}.pdf`
+  }
+
+  private async look(): Promise<string> {
+    return formatSnapshot(await this.ctx.browser.items(), this.ctx.browser.state().url)
+  }
+
+  private async loop(opening: string): Promise<RunResult> {
+    const { ctx } = this
+    // The history is append-only: editing it would break caching and replayed thinking.
+    const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: opening }]
+    let idle = 0
+
+    for (let step = 0; step < MAX_STEPS; step++) {
+      await ctx.gate()
+      const message = await this.think(messages)
+      messages.push({ role: 'assistant', content: message.content })
+
+      for (const block of message.content) {
+        if (block.type === 'thinking' && block.thinking.trim()) ctx.log('info', short(block.thinking.trim(), 220))
+      }
+      if (message.stop_reason === 'refusal') throw new Error('Claude declined to continue with this page.')
+      if (message.stop_reason === 'max_tokens') throw new Error('Claude ran out of space for its answer. Retry this application.')
+      if (message.stop_reason === 'pause_turn') continue
+
+      const calls = message.content.filter((b) => b.type === 'tool_use')
+      if (!calls.length) {
+        if (++idle > 2) throw new Error('Claude stopped before finishing. Retry this application.')
+        messages.push({ role: 'user', content: 'Carry on with the tools. Call finish when the application is sent or cannot be sent.' })
+        continue
+      }
+      idle = 0
+
+      const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
+      const fail = (id: string, content: string) =>
+        results.push({ type: 'tool_result', tool_use_id: id, is_error: true, content })
+      for (const call of calls) {
+        await ctx.gate()
+        const parsed = TOOLS[call.name as ToolName]?.input.safeParse(call.input)
+        if (!parsed?.success) {
+          fail(call.id, `Invalid input: ${parsed?.error.message ?? 'unknown tool'}`)
+          continue
+        }
+        try {
+          if (call.name === 'finish') {
+            const done = await this.finish(parsed.data as ToolInput<'finish'>)
+            if (typeof done !== 'string') return done
+            fail(call.id, done)
+          } else {
+            const content = await this.execute(call.name as ToolName, parsed.data)
+            results.push({ type: 'tool_result', tool_use_id: call.id, content })
+          }
+        } catch (err) {
+          if (ctx.signal.aborted) throw err
+          fail(call.id, messageOf(err))
+        }
+      }
+      messages.push({ role: 'user', content: results })
+    }
+    throw new Error('This form took too many steps. Finish it in the browser, or retry.')
+  }
+
+  private async think(messages: Anthropic.Beta.BetaMessageParam[]): Promise<Anthropic.Beta.BetaMessage> {
+    const { client, settings, signal } = this.ctx
+    // Haiku has neither progress notes nor server-side fallbacks.
+    const full = !settings.model.includes('haiku')
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const message = await client.beta.messages.stream({
+          model: settings.model,
+          max_tokens: 32000,
+          system: SYSTEM,
+          tools: toolDefinitions,
+          messages,
+          cache_control: { type: 'ephemeral' },
+          output_config: { effort: 'medium' },
+          ...(full && {
+            thinking: { type: 'adaptive' as const, display: 'updates' as const },
+            fallbacks: 'default' as const,
+            betas: ['thinking-display-updates-2026-08-18', 'server-side-fallback-2026-07-01']
+          })
+        }, { signal }).finalMessage()
+        this.ctx.addCost(costOf(settings.model, message.usage))
+        return message
+      } catch (err) {
+        // API errors are final (the SDK already retried); a broken stream is worth another try.
+        if (signal.aborted || err instanceof Anthropic.APIError || attempt >= 2) throw err
+      }
+    }
+  }
+
+  // ---------- Tools ----------
+
+  private async execute(name: Exclude<ToolName, 'finish'> | ToolName, input: unknown): Promise<ToolOutput> {
+    const { ctx } = this
+    const { browser } = ctx
+    switch (name) {
+      case 'snapshot':
+        return this.look()
+      case 'read_page':
+        return `<page>\n${(await browser.text()).slice(0, 20_000)}\n</page>`
+      case 'screenshot':
+        return [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await browser.screenshot() } }]
+      case 'fill_form':
+        return this.fillForm(input as ToolInput<'fill_form'>)
+      case 'click':
+        return this.click(input as ToolInput<'click'>)
+      case 'press_key': {
+        const { key } = input as ToolInput<'press_key'>
+        // Enter in a text field can send the form, so it must not skip the review.
+        if (key === 'Enter' && ctx.settings.reviewBeforeSubmit) throw new Error('Enter is off while review is on. Use click.')
+        await browser.pressKey(key)
+        return this.look()
+      }
+      case 'go_to': {
+        const { url } = input as ToolInput<'go_to'>
+        this.assertPublic(url)
+        ctx.log('navigate', `Opening ${new URL(url).host}`)
+        await browser.goto(url)
+        return this.look()
+      }
+      case 'wait':
+        await new Promise((r) => setTimeout(r, (input as ToolInput<'wait'>).seconds * 1000))
+        return this.look()
+      case 'upload_document':
+        return this.upload(input as ToolInput<'upload_document'>)
+      case 'get_cover_letter':
+        return (await this.letter()).paragraphs.join('\n\n')
+      case 'fill_password':
+        return this.fillPassword(input as ToolInput<'fill_password'>)
+      case 'get_email_code': {
+        ctx.log('info', 'Waiting for the code in your email')
+        const code = await ctx.emailCode(`${new URL(browser.state().url).host} ${this.posting.company}`, this.startedAt)
+        return code ? `Code: ${code}` : 'No code arrived. Use handoff so the candidate can enter it.'
+      }
+      case 'ask_user':
+        return this.askUser(input as ToolInput<'ask_user'>)
+      case 'handoff': {
+        ctx.log('question', 'Your turn in the browser')
+        const { instructions } = input as ToolInput<'handoff'>
+        await ctx.ask({ kind: 'handoff', title: 'Your turn', instructions })
+        await browser.settle()
+        return `The candidate pressed Continue.\n${await this.look()}`
+      }
+      case 'finish':
+        throw new Error('finish is handled by the loop')
+    }
+  }
+
+  /** Blocks links into the home network, which a hostile page might suggest. */
+  private assertPublic(raw: string): void {
+    const url = new URL(raw)
+    if (!/^https?:$/.test(url.protocol)) throw new Error('Only web links can be opened.')
+    const local = /^(localhost$|.*\.local$|0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i.test(url.hostname)
+    if (local && url.host !== new URL(this.app.url).host) throw new Error('That address is not a public website.')
+  }
+
+  /** Refuses forbidden fields, and personal ones without the candidate's own answer. */
+  private checkField(question: string, answerId?: string): void {
+    if (isForbiddenField(question)) throw new Error('This asks for a private number. Use handoff so the candidate can decide.')
+    if (!needsCandidateAnswer(question)) return
+    if (!answerId || !this.answerIds.has(answerId)) {
+      throw new Error('Only the candidate can answer this. Pass answer_id from a saved answer, or use ask_user first.')
+    }
+  }
+
+  private async fillForm({ fields }: ToolInput<'fill_form'>): Promise<string> {
+    const { browser, log, gate } = this.ctx
+    const report: string[] = []
+    for (const field of fields) {
+      await gate()
+      try {
+        const item = await browser.describe(field.ref)
+        const isOption = item.kind === 'radio' || item.kind === 'checkbox'
+        const question = short(isOption && item.group ? item.group : item.label, 120)
+        this.checkField(`${item.group ?? ''} ${item.label}`, field.answer_id)
+        const now = await browser.fill(field.ref, field.value)
+        const value = isOption ? (now === 'true' ? item.label : '') : now
+        if (value) this.filled.set(question, value)
+        else this.filled.delete(question)
+        log('fill', `${short(question, 60)}: ${short(value || 'cleared', 60)}`)
+        report.push(`${field.ref}: ok, now "${now}"`)
+      } catch (err) {
+        report.push(`${field.ref}: FAILED. ${messageOf(err)}`)
+      }
+    }
+    await browser.settle(250)
+    const problems = (await browser.items()).filter((i) => i.error || i.kind === 'message')
+    if (problems.length) {
+      report.push('On the page now:', ...problems.map((p) => `${p.ref ?? '!'} ${p.label}${p.error ? `: ${p.error}` : ''}`))
+    }
+    return report.join('\n')
+  }
+
+  private async click({ ref, answer_id, final_submit, real_mouse }: ToolInput<'click'>): Promise<string> {
+    const { browser, log, store, settings } = this.ctx
+    const item = await browser.describe(ref)
+    if (item.kind === 'radio' || item.kind === 'checkbox') throw new Error('Use fill_form for radio buttons and checkboxes.')
+    // Some forms answer questions with plain Yes/No buttons.
+    const answers = item.kind === 'button' && item.label.length < 40 && !!item.group && item.group !== item.label
+    if (answers && !NAVIGATION_LABEL.test(item.label)) {
+      this.checkField(item.group!, answer_id)
+      this.filled.set(short(item.group!, 120), item.label)
+    }
+
+    const submits = final_submit || looksLikeFinalSubmit(item.label)
+    if (submits && settings.reviewBeforeSubmit) {
+      await this.ctx.ask({
+        kind: 'review', title: 'Ready to submit',
+        summary: [...this.filled].map(([label, value]) => ({ label, value }))
+      })
+    }
+    if (submits) store.markSubmitClicked(this.app.id)
+    log('click', short(item.label || 'button', 60))
+    await browser.click(ref, real_mouse)
+    if (!submits) return this.look()
+    await browser.settle(900)
+    return `${await this.look()}\n<page_text>\n${(await browser.text()).slice(0, 5000)}\n</page_text>`
+  }
+
+  private async upload({ ref, document }: ToolInput<'upload_document'>): Promise<string> {
+    const { browser, log, store } = this.ctx
+    const isResume = document === 'resume'
+    if (!isResume) await this.letter()
+    const app = store.application(this.app.id)
+    const path = isResume ? app?.resumePath : app?.coverLetterPath
+    if (!path) throw new Error('That document is not available.')
+    const name = await browser.upload(ref, path)
+    log('upload', isResume ? 'Attached your resume' : 'Attached your cover letter')
+    this.filled.set(isResume ? 'Resume' : 'Cover letter', name)
+    return `Attached ${name}.\n${await this.look()}`
+  }
+
+  private async letter(): Promise<CoverLetterContent> {
+    if (this.coverLetter) return this.coverLetter
+    const { ctx } = this
+    ctx.log('info', 'Writing a cover letter')
+    const claude = createClaude(ctx.client, ctx.settings.model, ctx.addCost)
+    const letter = await writeCoverLetter(claude, ctx.profile, this.posting)
+    const coverLetterPath = join(await this.folder(), this.fileName('Cover_Letter'))
+    await coverLetterToPdf(letter, coverLetterPath)
+    ctx.store.updateApplication(this.app.id, { coverLetterPath })
+    ctx.changed()
+    return (this.coverLetter = letter)
+  }
+
+  private async fillPassword({ refs, username }: ToolInput<'fill_password'>): Promise<string> {
+    const { browser, store, log, encrypt, decrypt } = this.ctx
+    const host = browser.hostOf(refs[0]!)
+    if (refs.some((ref) => browser.hostOf(ref) !== host)) throw new Error('Those fields belong to different sites.')
+    const saved = store.loginSecret(host)
+    // The prefix satisfies the usual upper/lower/digit/symbol rules.
+    const password = saved ? decrypt(saved) : `Hl7!${randomBytes(12).toString('base64url')}`
+    if (!saved) store.saveLogin(host, username, encrypt(password))
+    for (const ref of refs) await browser.fillPassword(ref, password)
+    log('fill', saved ? `Saved password for ${host}` : `New password for ${host}, kept in Settings`)
+    return saved ? 'Filled with the saved password for this site.' : 'Filled with a new password, saved for this site.'
+  }
+
+  private async askUser({ questions }: ToolInput<'ask_user'>): Promise<string> {
+    const { ctx } = this
+    const asked = questions.map(({ remember, ...q }) => ({
+      ...q,
+      id: randomUUID().slice(0, 8),
+      rememberable: remember,
+      type: (q.type === 'choice' || q.type === 'multi') && !q.options?.length ? ('text' as const) : q.type
+    }))
+    ctx.log('question', asked.length === 1 ? asked[0]!.text : `${asked.length} questions for you`)
+    const title = asked.length === 1 ? 'One question' : `${asked.length} quick questions`
+    const response = await ctx.ask({ kind: 'questions', title, questions: asked })
+    return asked.map((q) => {
+      const answer = response.answers?.find((a) => a.questionId === q.id)
+      if (!answer?.value.trim()) return `${q.text} => (left blank)`
+      this.answerIds.add(q.id)
+      if (answer.remember) ctx.store.saveAnswer(q.text, answer.value)
+      ctx.log('answer', `${short(q.text, 60)} ${short(answer.value, 60)}`)
+      return `[${q.id}] ${q.text} => ${answer.value}`
+    }).join('\n')
+  }
+
+  /** "Submitted" counts only with proof from the page, or the candidate's word. */
+  private async finish({ result, confirmation, note }: ToolInput<'finish'>): Promise<RunResult | string> {
+    if (result === 'blocked') return { result, note }
+    const { browser, ask, store } = this.ctx
+    const pressed = store.submitWasClicked(this.app.id)
+    if (pressed && confirmation && pageContains(await browser.text(), confirmation)) return { result, note }
+    if (this.unconfirmed++ < 2) {
+      return 'That confirmation text is not on the page, or submit was never pressed with final_submit. Read the page and check that the application really went through.'
+    }
+    const reply = await ask({
+      kind: 'questions', title: 'Please check the page',
+      questions: [{
+        id: 'sent', text: 'Did this application go through?', type: 'choice', options: ['Yes', 'No'],
+        required: true, rememberable: false
+      }]
+    })
+    if (reply.answers?.[0]?.value === 'Yes') return { result, note: 'You confirmed it was sent' }
+    return 'The candidate says it did not go through. Find out why and fix it, or finish as blocked.'
+  }
+}
