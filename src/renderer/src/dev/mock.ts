@@ -31,6 +31,7 @@ export function installMock(): void {
   let run: RunState = {
     activeApplicationId: live ? 'a1' : null,
     paused: false,
+    holdReason: null,
     request: data.requests[requestKind] ?? null,
     browser: { url: live ? 'https://jobs.northwind.example/apply/8841' : '', title: 'Apply', loading: state === 'running', canGoBack: live, canGoForward: false },
     costUsd: live ? 0.14 : 0

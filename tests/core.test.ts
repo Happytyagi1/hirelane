@@ -6,6 +6,7 @@ import {
   betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, skipsResume
 } from '../src/main/agent/format'
 import { Store, urlKey } from '../src/main/store'
+import { extractLinks, isLinkedIn } from '../src/main/ipc'
 import { profile } from './documents/fixture'
 
 describe('questions only the candidate can answer', () => {
@@ -82,6 +83,12 @@ it('finds follow-up questions that appear while filling', () => {
 it('recognizes buttons that leave a form page', () => {
   for (const l of ['Next', 'Save and Continue', 'Review', 'Continue']) expect(movesOn(l)).toBe(true)
   for (const l of ['Back', 'Save', 'Add another', 'Preview resume']) expect(movesOn(l)).toBe(false)
+})
+
+it('recognizes LinkedIn links', () => {
+  for (const u of ['https://www.linkedin.com/jobs/view/1', 'https://ca.linkedin.com/jobs/view/1', 'https://lnkd.in/abc']) expect(isLinkedIn(u)).toBe(true)
+  for (const u of ['https://notlinkedin.com/jobs', 'https://jobs.test/?source=linkedin.com']) expect(isLinkedIn(u)).toBe(false)
+  expect(extractLinks('linkedin.com/jobs/view/1').links).toEqual(['https://linkedin.com/jobs/view/1'])
 })
 
 it('accepts a confirmation only when the page shows it', () => {

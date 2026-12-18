@@ -2,7 +2,7 @@ import { useAppData } from '../../lib/store'
 import { BrowserPane } from './BrowserPane'
 import { LinkBox } from './LinkBox'
 import { RunPanel } from './RunPanel'
-import { SetupKeyCard, StartHelp } from './StartHelp'
+import { QueueHold, SetupKeyCard, StartHelp } from './StartHelp'
 
 export function ApplyScreen() {
   const { run, applications, settings } = useAppData()
@@ -19,6 +19,7 @@ export function ApplyScreen() {
         </div>
       )}
       {!live && settings && !settings.hasApiKey && <SetupKeyCard />}
+      {!live && settings?.hasApiKey && <QueueHold />}
       <LinkBox compact={live} />
       {app ? (
         <div className="run">

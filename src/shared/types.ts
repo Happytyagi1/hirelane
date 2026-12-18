@@ -185,6 +185,8 @@ export interface BrowserState {
 export interface RunState {
   activeApplicationId: string | null
   paused: boolean
+  /** Why the queue stopped by itself, such as a rejected API key. */
+  holdReason: string | null
   request: InputRequest | null
   browser: BrowserState
   /** USD spent on the current application, estimated from token usage. */

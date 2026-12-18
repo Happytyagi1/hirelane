@@ -25,6 +25,9 @@ interface Deps {
   pushApplications(): void
 }
 
+/** LinkedIn needs a sign-in and does not allow automated tools, so its jobs are applied to on the company's site. */
+export const isLinkedIn = (url: string): boolean => /(^|\.)(linkedin\.com|lnkd\.in)$/i.test(new URL(url).hostname)
+
 /** Links can be pasted with text around them, so pull out anything that looks like one. */
 export function extractLinks(text: string): { links: string[]; invalid: string[] } {
   const links = new Set<string>()
@@ -65,15 +68,17 @@ export function registerApi(deps: Deps): void {
       const result: AddLinksResult = { added: [], skipped: invalid.map((url) => ({ url, reason: 'Not a web link' })) }
       for (const url of links) {
         const existing = store.findByUrl(url)
-        if (existing) result.skipped.push({ url, reason: 'Already tracked', existingId: existing.id })
+        if (isLinkedIn(url)) result.skipped.push({ url, reason: 'LinkedIn link', linkedIn: true })
+        else if (existing) result.skipped.push({ url, reason: 'Already tracked', existingId: existing.id })
         else result.added.push(store.addApplication(url))
       }
       pushApplications()
-      engine.kick()
+      if (result.added.length) engine.start()
       return result
     },
     retryApplication: async (id) => {
       assertIdle(id)
+      if (isLinkedIn(store.application(id)?.url ?? 'https://x/')) throw new Error('Hirelane cannot apply on LinkedIn. Paste the job link from the company\'s own site.')
       store.updateApplication(id, { status: 'queued', statusNote: 'Waiting to start' })
       pushApplications()
       // Retrying means "go", even if an earlier error held the queue.

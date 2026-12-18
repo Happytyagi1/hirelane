@@ -7,8 +7,8 @@ export interface Rect { x: number; y: number; width: number; height: number }
 
 export interface AddLinksResult {
   added: Application[]
-  /** Links already tracked, or not valid http(s) links, with the reason. */
-  skipped: { url: string; reason: string; existingId?: string }[]
+  /** Links already tracked, not valid or not usable here, with the reason. */
+  skipped: { url: string; reason: string; existingId?: string; linkedIn?: boolean }[]
 }
 
 /** Everything the UI can ask the main process to do (request/response). */

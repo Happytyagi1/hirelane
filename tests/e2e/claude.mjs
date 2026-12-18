@@ -153,6 +153,10 @@ export async function startClaude(profile) {
     for await (const chunk of req) raw += chunk
     const body = raw ? JSON.parse(raw) : {}
     if (req.method === 'GET') return res.setHeader('content-type', 'application/json').end(JSON.stringify({ id: 'x', type: 'model', display_name: 'Test Claude' }))
+    if (raw.includes('DENIED-KEY')) {
+      res.statusCode = 401
+      return res.setHeader('content-type', 'application/json').end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }))
+    }
     let content
     try {
       const schema = body.output_config?.format?.schema
@@ -167,7 +171,7 @@ export async function startClaude(profile) {
 
     res.setHeader('content-type', 'text/event-stream')
     const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
-    const usage = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 5000, cache_creation_input_tokens: 500 }
+    const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } // the test window shows $0.00
     send('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage } })
     content.forEach((block, index) => {
       const isText = block.type === 'text'
@@ -175,7 +179,7 @@ export async function startClaude(profile) {
       send('content_block_delta', { index, delta: isText ? { type: 'text_delta', text: block.text } : { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } })
       send('content_block_stop', { index })
     })
-    send('message_delta', { delta: { stop_reason: content[0].type === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null }, usage: { output_tokens: 100 } })
+    send('message_delta', { delta: { stop_reason: content[0].type === 'text' ? 'end_turn' : 'tool_use', stop_sequence: null }, usage: { output_tokens: 0 } })
     send('message_stop', {})
     res.end()
   })

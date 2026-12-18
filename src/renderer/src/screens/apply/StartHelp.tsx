@@ -1,8 +1,9 @@
-import { KeyRound } from 'lucide-react'
+import { CirclePause, KeyRound } from 'lucide-react'
 import { StatusBadge } from '../../components/StatusBadge'
-import { formatRelative, jobCompany, jobTitle } from '../../lib/format'
+import { formatRelative, jobCompany, jobTitle, plural } from '../../lib/format'
 import { useNav } from '../../lib/nav'
 import { useAppData } from '../../lib/store'
+import { attempt } from '../../lib/toast'
 
 const STEPS = [
   ['Paste a link', 'Any job posting or application page works.'],
@@ -20,6 +21,23 @@ export function SetupKeyCard() {
         <p>Claude needs it to read postings and fill in forms.</p>
       </div>
       <button className="btn primary" onClick={() => go('settings')}>Open settings</button>
+    </div>
+  )
+}
+
+/** Queued jobs that will not start by themselves, why, and the way to start them. */
+export function QueueHold() {
+  const { run, applications } = useAppData()
+  const queued = applications.filter((a) => a.status === 'queued').length
+  if (!run.paused || !queued) return null
+  return (
+    <div className="setup" role="status">
+      <CirclePause size={18} aria-hidden />
+      <div>
+        <h3>{plural(queued, 'job')} waiting</h3>
+        <p>{run.holdReason ?? 'The queue is paused.'}</p>
+      </div>
+      <button className="btn primary" onClick={() => void attempt(() => window.hirelane.resumeRun())}>Start the queue</button>
     </div>
   )
 }

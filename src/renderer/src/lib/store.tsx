@@ -16,6 +16,7 @@ interface AppData {
 const IDLE_RUN: RunState = {
   activeApplicationId: null,
   paused: false,
+  holdReason: null,
   request: null,
   browser: { url: '', title: '', loading: false, canGoBack: false, canGoForward: false },
   costUsd: 0

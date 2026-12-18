@@ -117,9 +117,10 @@ export async function startSite() {
     const html = (body) => res.setHeader('content-type', 'text/html').end(body)
     const path = req.url.split('?')[0]
     if (path === '/jobs/42') return html(posting)
-    if (path === '/jobs/closed') return html(page('Closed', '<h1>This job is no longer accepting applications</h1>'))
+    if (path.startsWith('/jobs/denied')) return html(page('Denied', '<h1>Developer, DENIED-KEY</h1><p>The stand-in for Claude rejects the API key for this posting.</p>'))
+    if (path.startsWith('/jobs/closed')) return html(page('Closed', '<h1>This job is no longer accepting applications</h1>'))
     // Drawn late by script, as single-page sites do.
-    if (path === '/jobs/slow') return html(`<body><script>setTimeout(() => { document.body.innerHTML = ${JSON.stringify(posting)} }, 1500)</script>`)
+    if (path.startsWith('/jobs/slow')) return html(`<body><script>setTimeout(() => { document.body.innerHTML = ${JSON.stringify(posting)} }, 1500)</script>`)
     if (path === '/jobs/empty') return html('<body></body>')
     // localhost and 127.0.0.1 are different sites to Chromium, so the frame is cross-origin.
     if (path === '/apply') return html(page('Apply', `<h1>Careers</h1><iframe src="http://127.0.0.1:${server.address().port}/form"></iframe>`))

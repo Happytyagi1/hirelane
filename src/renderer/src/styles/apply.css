@@ -18,6 +18,7 @@
 .link-result { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 8px 8px 8px 12px; border-radius: 8px; background: var(--subtle); }
 .link-result ul { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .link-result li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.link-result .link-btn { flex: none; }
 .skip-reason { flex: none; font-weight: 500; }
 .skip-url { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 

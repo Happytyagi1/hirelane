@@ -34,6 +34,7 @@ export class Engine {
 
   private activeId: string | null = null
   private paused = false
+  private holdReason: string | null = null
   private closing = false
   private cost = 0
   private request: InputRequest | null = null
@@ -45,7 +46,7 @@ export class Engine {
 
   state(): RunState {
     return {
-      activeApplicationId: this.activeId, paused: this.paused, request: this.request,
+      activeApplicationId: this.activeId, paused: this.paused, holdReason: this.holdReason, request: this.request,
       browser: this.browserState, costUsd: this.cost
     }
   }
@@ -61,12 +62,22 @@ export class Engine {
 
   resume(): void {
     this.paused = false
+    this.holdReason = null
     this.release()
     this.push()
     this.kick()
   }
 
+  /** Adding a link means "go", but never overrides a pause on the job being worked on. */
+  start(): void {
+    if (this.activeId) return
+    this.resume()
+  }
+
   stop(): void {
+    // The pause belonged to this job. Left on, it would hold the rest of the queue.
+    this.paused = false
+    this.holdReason = null
     this.abort?.abort(new Stopped())
     this.answer?.reject(new Stopped())
     this.release()
@@ -154,7 +165,10 @@ export class Engine {
       })
       log(stopped ? 'info' : 'error', reason)
       // A bad key or an outage would fail every other job too, so hold the queue.
-      if (!stopped && (!apiKey || err instanceof Anthropic.APIError)) this.paused = true
+      if (!stopped && (!apiKey || err instanceof Anthropic.APIError)) {
+        this.paused = true
+        this.holdReason = reason
+      }
     }
   }
 

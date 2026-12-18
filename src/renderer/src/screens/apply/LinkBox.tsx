@@ -65,11 +65,17 @@ export function LinkBox({ compact }: { compact: boolean }) {
       {result && (
         <div className="link-result" role="status">
           <ul>
+            {result.skipped.some((skip) => skip.linkedIn) && (
+              <li>Hirelane can’t apply on LinkedIn. Open the job, press Apply, then paste the link from the company’s own site here.</li>
+            )}
             {result.added.length > 0 && <li>{plural(result.added.length, 'job')} added to the queue.</li>}
             {result.skipped.map((skip) => (
               <li key={skip.url}>
                 <span className="skip-reason">{skip.reason}</span>
                 <span className="skip-url" title={skip.url}>{skip.url}</span>
+                {skip.linkedIn && (
+                  <button className="link-btn" onClick={() => void attempt(() => window.hirelane.openExternal(skip.url))}>Open in my browser</button>
+                )}
                 {skip.existingId && (
                   <button className="link-btn" onClick={() => openApplication(skip.existingId!)}>View application</button>
                 )}

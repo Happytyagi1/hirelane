@@ -49,6 +49,7 @@ let socket
 let nextId = 1
 const pending = new Map()
 const send = (method, params = {}) => new Promise((done, fail) => {
+  if (socket.readyState !== WebSocket.OPEN) return fail(new Error('The test window was closed'))
   const id = nextId++
   pending.set(id, { done, fail })
   socket.send(JSON.stringify({ id, method, params }))
@@ -70,6 +71,11 @@ try {
     (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('file:')))
   socket = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((r, fail) => { socket.onopen = r; socket.onerror = fail })
+  // Closing the test window must end the test, not leave it waiting for an answer.
+  socket.onclose = () => {
+    for (const { fail } of pending.values()) fail(new Error('The test window was closed'))
+    pending.clear()
+  }
   socket.onmessage = ({ data }) => {
     const { id, result, error } = JSON.parse(data)
     const waiter = pending.get(id)
@@ -142,9 +148,46 @@ try {
   const stopped = await until('the stop', async () => (await api('listApplications')).find((a) => a.status === 'paused'))
   assert.equal(stopped.statusNote, 'Stopped by you')
 
+  // LinkedIn links are turned away before anything is spent on them.
+  await until('the link box', () => evaluate('!!document.querySelector(".link-field textarea")'))
+  await evaluate(`(() => {
+    const box = document.querySelector('.link-field textarea')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'https://www.linkedin.com/jobs/view/1')
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await until('the start button', () => evaluate('!document.querySelector(".link-field button").disabled'))
+  await evaluate('document.querySelector(".link-field button").click()')
+  await until('the LinkedIn note', () => evaluate('document.body.innerText.includes("Open in my browser")'))
+  await screenshot('5-linkedin')
+  assert.ok(!(await api('listApplications')).some((a) => a.url.includes('linkedin')))
+
+  // A Claude error holds the queue. The screen must say so and offer a way on.
+  const byPath = async (path) => (await api('listApplications')).find((a) => a.url.endsWith(path))
+  await api('addLinks', `${site.url}/jobs/denied\n${site.url}/jobs/closed/2`)
+  await until('the hold', async () => (await api('getRunState')).paused)
+  assert.match((await api('getRunState')).holdReason, /rejected the API key/)
+  assert.equal((await byPath('/closed/2')).status, 'queued')
+  const start = 'Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Start the queue")'
+  await until('the hold on screen', () => evaluate(`!!(${start})`))
+  await screenshot('4-hold')
+  await evaluate(`${start}.click()`)
+  await until('the held job', async () => (await byPath('/closed/2')).status === 'failed')
+  assert.equal((await api('getRunState')).paused, false)
+
+  await api('addLinks', `${site.url}/jobs/denied/2`)
+  await until('the second hold', async () => (await api('getRunState')).paused)
+  await api('addLinks', `${site.url}/jobs/closed/3`)
+  await until('a new link to start the queue', async () => (await byPath('/closed/3')).status === 'failed')
+
+  await api('addLinks', `${site.url}/jobs/slow/2\n${site.url}/jobs/closed/4`)
+  await until('the run to pause', async () => (await api('getRunState')).activeApplicationId)
+  await api('pauseRun')
+  await api('stopRun')
+  await until('the next job after stopping a paused one', async () => (await byPath('/closed/4')).status === 'failed')
+
   const steps = await api('listActivity', id)
-  const start = Date.parse(steps[0].at)
-  for (const s of steps) console.log(`${((Date.parse(s.at) - start) / 1000).toFixed(1).padStart(6)}s  ${s.kind}: ${s.text}`)
+  const began = Date.parse(steps[0].at)
+  for (const s of steps) console.log(`${((Date.parse(s.at) - began) / 1000).toFixed(1).padStart(6)}s  ${s.kind}: ${s.text}`)
   for (const what of claude.checks) console.log(`  ok  ${what}`)
   console.log('End-to-end test passed')
 } catch (err) {
