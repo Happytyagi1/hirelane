@@ -61,6 +61,8 @@ async function start(): Promise<void> {
   settings.load()
   store.recoverInterrupted()
   const profile = new ProfileStore(store)
+  // Replies arrive at the address used to apply.
+  if (!settings.get().emailAddress && profile.get().email) settings.save({ emailAddress: profile.get().email })
   nativeTheme.themeSource = settings.get().theme
 
   window = createWindow()
