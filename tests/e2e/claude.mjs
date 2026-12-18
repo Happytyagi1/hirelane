@@ -21,6 +21,7 @@ const APPLY = [
   (t) => {
     Object.assign(form, {
       name: find(t, /"Full name/), email: find(t, /"Email/), country: find(t, /combobox "Country/), sin: find(t, /insurance number/),
+      school: find(t, /combobox "School/), degree: find(t, /combobox "Degree/), city: find(t, /"City/),
       yes: find(t, /radio "Yes"/), sponsorNo: find(t, /button "No"/), why: find(t, /textarea "Why/), news: find(t, /checkbox "Send me/),
       resume: find(t, /file "Resume/), cover: find(t, /file "Cover letter/), attach: find(t, /button "Attach resume/), send: find(t, /button "Submit/)
     })
@@ -28,11 +29,13 @@ const APPLY = [
   },
   () => call('fill_form', { fields: [
     { ref: form.name, value: 'Alex Doe' }, { ref: form.email, value: 'alex@example.com' }, { ref: form.country, value: 'Canada' },
+    { ref: form.degree, value: 'Diploma' }, { ref: form.city, value: 'Toronto' },
     { ref: form.yes, value: 'true' }, { ref: form.sin, value: '123' }, { ref: form.news, value: 'false' },
     { ref: form.why, value: 'I built two web apps with Node.js and React, and I want to do that work every day.' }
   ] }),
   (t, all) => {
     all.expect(new RegExp(`${form.country}: ok, now "Canada"`), t, 'the custom dropdown is filled')
+    all.expect(new RegExp(`${form.degree}: ok, now "Diploma"`), t, 'a button list reports its text, not its internal id')
     all.expect(new RegExp(`${form.yes}: FAILED. Only the candidate`), t, 'work authorization is not guessed')
     all.expect(new RegExp(`${form.sin}: FAILED. This asks for a private number`), t, 'a SIN is never typed')
     return call('click', { ref: form.sponsorNo })
@@ -53,6 +56,18 @@ const APPLY = [
     ]
   },
   (t, all) => {
+    all.expect(/blank sections: Education/, t, 'a blank section the profile could fill is caught before submitting')
+    return [
+      call('finish', { result: 'submitted', confirmation: 'Review', note: 'Sent' }),
+      call('fill_form', { fields: [{ ref: form.school, value: 'Nowhere School' }] }),
+      call('fill_form', { fields: [{ ref: form.school, value: 'Example College' }] }),
+      call('click', { ref: form.send, final_submit: true })
+    ]
+  },
+  (t, all) => {
+    all.expect(/no Submit button has been pressed/, t, 'an application is not called sent before Submit is pressed')
+    all.expect(new RegExp(`${form.school}: FAILED. No options appeared`), t, 'a search without results is reported as failed')
+    all.expect(new RegExp(`${form.school}: ok, now "Example College"`), t, 'a search box is searched and the result is chosen')
     all.expect(/Cover letter is required/, t, 'validation errors are seen')
     return call('upload_document', { ref: form.cover, document: 'cover_letter' })
   },

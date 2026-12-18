@@ -9,7 +9,7 @@ import type { BrowserController } from '../browser/controller'
 import { costOf, createClaude } from '../claude'
 import { analyzePosting, coverLetterToPdf, resumeToPdf, tailorResume, writeCoverLetter } from '../documents'
 import type { Store } from '../store'
-import { formatSnapshot, isForbiddenField, looksLikeFinalSubmit, needsCandidateAnswer, pageContains } from './format'
+import { emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, needsCandidateAnswer, pageContains } from './format'
 import { firstMessage, SYSTEM } from './prompt'
 import { toolDefinitions, TOOLS, type ToolInput, type ToolName } from './tools'
 
@@ -59,6 +59,7 @@ export class ApplicationRun {
   private filled = new Map<string, string>()
   private startedAt = new Date()
   private unconfirmed = 0
+  private warnedEmpty = false
 
   constructor(private app: Application, private ctx: RunContext) {}
 
@@ -287,7 +288,12 @@ export class ApplicationRun {
       try {
         const item = await browser.describe(field.ref)
         const isOption = item.kind === 'radio' || item.kind === 'checkbox'
-        const question = short(isOption && item.group ? item.group : item.label, 120)
+        const question = short((isOption && item.group) || item.label || item.group || 'Unlabelled field', 120)
+        const isChoice = isOption || item.kind === 'combobox' || item.kind === 'select'
+        // Without its question, a choice cannot be checked against the rules above.
+        if (isChoice && !item.label && !item.group && !this.answerIds.has(field.answer_id ?? '')) {
+          throw new Error('This choice has no readable question. Find the question with read_page, then pass answer_id or use ask_user.')
+        }
         this.checkField(`${item.group ?? ''} ${item.label}`, field.answer_id)
         const now = await browser.fill(field.ref, field.value)
         const value = isOption ? (now === 'true' ? item.label : '') : now
@@ -319,6 +325,13 @@ export class ApplicationRun {
     }
 
     const submits = final_submit || looksLikeFinalSubmit(item.label)
+    if (submits && !this.warnedEmpty) {
+      const empty = emptySections(await browser.text(), this.ctx.profile)
+      if (empty.length) {
+        this.warnedEmpty = true
+        throw new Error(`Not sent yet. The profile has entries for these blank sections: ${empty.join(', ')}. Go back and fill them, then submit.`)
+      }
+    }
     if (submits && settings.reviewBeforeSubmit) {
       await this.ctx.ask({
         kind: 'review', title: 'Ready to submit',
@@ -400,12 +413,18 @@ export class ApplicationRun {
     const pressed = store.submitWasClicked(this.app.id)
     if (pressed && confirmation && pageContains(await browser.text(), confirmation)) return { result, note }
     if (this.unconfirmed++ < 2) {
-      return 'That confirmation text is not on the page, or submit was never pressed with final_submit. Read the page and check that the application really went through.'
+      return pressed
+        ? 'That confirmation text is not on the page. Read the page and check that the application really went through.'
+        : 'The application is not sent: no Submit button has been pressed. Finish the remaining steps and press Submit with final_submit.'
     }
+    this.ctx.log('question', 'Did this application go through?')
     const reply = await ask({
       kind: 'questions', title: 'Please check the page',
       questions: [{
         id: 'sent', text: 'Did this application go through?', type: 'choice', options: ['Yes', 'No'],
+        hint: pressed
+          ? 'Choose Yes only if the page shows a confirmation.'
+          : 'Hirelane has not pressed Submit. Choose Yes only if you did and can see a confirmation.',
         required: true, rememberable: false
       }]
     })

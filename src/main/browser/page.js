@@ -25,8 +25,18 @@
   const isCheck = (el) =>
     (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) ||
     ['checkbox', 'radio', 'switch'].includes(el.getAttribute('role'))
+  // Workday's search boxes (school, skill, source) look like plain text fields.
+  // They search on Enter and show the choice as a chip next to the input.
+  const isSearchPrompt = (el) => el.tagName === 'INPUT' &&
+    (el.dataset.uxiWidgetType === 'selectinput' || el.dataset.automationId === 'searchBox' || !!el.closest('[data-automation-id=multiSelectContainer]'))
+  const CHIP = '[data-automation-id=selectedItem]'
+  const chipsOf = (el) => {
+    const box = el.closest('[data-automation-id=multiSelectContainer], [data-automation-id^=formField]')
+    return clean([...(box?.querySelectorAll(CHIP) || [])].map((c) => c.innerText).join(', '))
+  }
   const isCombo = (el) => {
     if (el.tagName === 'SELECT') return false
+    if (isSearchPrompt(el)) return true
     const popup = el.getAttribute('aria-haspopup')
     return el.getAttribute('role') === 'combobox' || popup === 'listbox' ||
       ['list', 'both'].includes(el.getAttribute('aria-autocomplete'))
@@ -40,9 +50,9 @@
     if (r.width < 1 || r.height < 1) return false
     return el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: false }) : true
   }
-  // Styled radios and checkboxes are often invisible; their label is what people see.
   // Inputs hidden from assistive technology are widget internals or spam traps.
   const internal = (el) => isText(el) && (el.getAttribute('aria-hidden') === 'true' || (el.tabIndex < 0 && getComputedStyle(el).opacity === '0'))
+  // Styled radios and checkboxes are often invisible; their label is what people see.
   const shown = (el) => (visible(el) && !internal(el)) || (isCheck(el) && [...(el.labels || [])].some(visible))
 
   const byIds = (el, attr) => {
@@ -50,9 +60,19 @@
     return clean((el.getAttribute(attr) || '').split(/\s+/).filter(Boolean)
       .map((id) => root.getElementById?.(id)?.innerText || '').join(' '))
   }
-  const ownLabel = (el) =>
-    byIds(el, 'aria-labelledby') || clean(el.getAttribute('aria-label')) ||
-    clean([...(el.labels || [])].map((l) => l.innerText).join(' '))
+  const PLACEHOLDER = /^(please )?(select|choose)( one| an option)?(\.{3}|…)?$/i
+  const isPopupButton = (el) => el.tagName === 'BUTTON' && el.getAttribute('aria-haspopup') === 'listbox'
+  const ownLabel = (el) => {
+    const label = clean([...(el.labels || [])].map((l) => l.innerText).join(' '))
+    const aria = clean(el.getAttribute('aria-label'))
+    if (isPopupButton(el)) {
+      // Such as "Degree Select One Required": the question, the current choice, a flag.
+      if (label) return label
+      const question = clean((byIds(el, 'aria-labelledby') || aria).replace(/\s*required$/i, '').replace(clean(el.innerText), ''))
+      return PLACEHOLDER.test(question) ? '' : question
+    }
+    return byIds(el, 'aria-labelledby') || aria || label
+  }
 
   const LABELS = 'legend, label, [class*="label" i], [class*="question" i]'
   const isOptionLabel = (l) => l.control?.type === 'checkbox' || l.control?.type === 'radio' || !!l.querySelector('[type=checkbox], [type=radio]')
@@ -80,6 +100,7 @@
   const labelOf = (el) => {
     const own = ownLabel(el)
     if (own) return own
+    if (isPopupButton(el)) return groupOf(el)
     if (['BUTTON', 'A'].includes(el.tagName) || ['button', 'link', 'option', 'tab'].includes(el.getAttribute('role'))) {
       return clean(el.innerText) || clean(el.title) || clean(el.querySelector('img')?.alt)
     }
@@ -88,15 +109,18 @@
   }
 
   const required = (el) =>
-    el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(ownLabel(el) || nearbyQuestion(el))
+    el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(ownLabel(el) || nearbyQuestion(el)) ||
+    (isPopupButton(el) && /required$/i.test(el.getAttribute('aria-label') || ''))
   const checked = (el) => (el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true')
   const valueOf = (el) => {
     if (el.tagName === 'SELECT') return clean(el.selectedOptions[0]?.text)
     if (isFile(el)) return [...el.files].map((f) => f.name).join(', ')
     if (el.type === 'password') return el.value ? '(filled)' : ''
     if (isCombo(el)) {
+      if (isSearchPrompt(el)) return chipsOf(el)
+      // A button's value is an internal id; its text is the choice.
+      if (el.tagName !== 'INPUT') return PLACEHOLDER.test(clean(el.innerText)) ? '' : clean(el.innerText)
       if (el.value) return clean(el.value)
-      if (el.tagName !== 'INPUT') return clean(el.innerText)
       // react-select shows the choice next to the input, not in it
       const control = el.closest('[class*="control" i]')
       return clean(control?.querySelector('[class*="single-value" i], [class*="singleValue" i]')?.innerText)
@@ -197,12 +221,28 @@
     if (acting && el instanceof Element && isFile(el)) e.preventDefault()
   }, true)
 
+  // Chromium sends no focus or blur events while another window has the keyboard,
+  // and many forms only save a field on blur. Send the ones that did not happen.
+  const moveFocus = (el, method, event, bubbling) => {
+    let happened = false
+    const note = () => { happened = true }
+    el.addEventListener(event, note, { once: true })
+    if (method === 'focus') el.focus?.({ preventScroll: true })
+    else el.blur?.()
+    el.removeEventListener(event, note)
+    if (happened) return
+    el.dispatchEvent(new FocusEvent(event, { composed: true }))
+    el.dispatchEvent(new FocusEvent(bubbling, { bubbles: true, composed: true }))
+  }
+  const enter = (el) => moveFocus(el, 'focus', 'focus', 'focusin')
+  const leave = (el) => moveFocus(el, 'blur', 'blur', 'focusout')
+
   const press = (el) => {
     const r = el.getBoundingClientRect()
     const at = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }
     el.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1, pointerType: 'mouse', isPrimary: true }))
     el.dispatchEvent(new MouseEvent('mousedown', { ...at, buttons: 1 }))
-    el.focus?.({ preventScroll: true })
+    enter(el)
     el.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }))
     el.dispatchEvent(new MouseEvent('mouseup', at))
     if (el.click) el.click()
@@ -214,7 +254,7 @@
     Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, value)
   }
   const type = (el, value) => {
-    el.focus({ preventScroll: true })
+    enter(el)
     if (el.isContentEditable) {
       getSelection().selectAllChildren(el)
       document.execCommand('insertText', false, value)
@@ -237,19 +277,30 @@
     }
     return -1
   }
-  const optionsOnPage = () => [...walk(document)].filter((e) => e.getAttribute('role') === 'option' && visible(e))
+  const OPTION = '[role=option], [data-automation-id=promptOption]'
+  const optionsOnPage = () => [...walk(document)].filter((e) =>
+    e.matches(OPTION) && !e.parentElement?.closest(OPTION) && !e.closest(CHIP) && !e.querySelector(CHIP) && visible(e))
+  const pressEnter = (el) => {
+    for (const name of ['keydown', 'keypress', 'keyup']) {
+      el.dispatchEvent(new KeyboardEvent(name, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true }))
+    }
+  }
 
   const chooseCombo = async (el, value) => {
     const before = valueOf(el)
     if (norm(before) === norm(value)) return
+    const prompt = isSearchPrompt(el)
     if (!optionsOnPage().length) press(el)
     await sleep(150)
     let options = optionsOnPage()
     let index = pick(options.map((o) => o.innerText), value)
     if (index < 0 && isText(el)) {
       type(el, value)
-      for (let i = 0; i < 12; i++) {
+      if (prompt) pressEnter(el)
+      for (let i = 0; i < (prompt ? 24 : 12); i++) {
         await sleep(250)
+        // A search with one result may choose it without asking.
+        if (prompt && valueOf(el) !== before) return
         options = optionsOnPage()
         index = pick(options.map((o) => o.innerText), value)
         if (index >= 0) break
@@ -257,11 +308,14 @@
     }
     if (index < 0) {
       const seen = options.slice(0, 40).map((o) => clean(o.innerText))
-      throw new Error(seen.length ? `No single match for "${value}". Options shown: ${seen.join(' | ')}` : `No options appeared for "${value}".`)
+      throw new Error((seen.length ? `No single match for "${value}". Options shown: ${seen.join(' | ')}` : `No options appeared for "${value}".`) +
+        (prompt ? ' Try a shorter or fuller name, then "Other".' : ''))
     }
     const option = options[index]
     option.scrollIntoView({ block: 'nearest' })
-    press(option)
+    press(option.querySelector('[type=radio], [type=checkbox]') || option)
+    for (let i = 0; prompt && i < 10 && valueOf(el) === before; i++) await sleep(150)
+    if (prompt && valueOf(el) === before) throw new Error(`"${value}" was found, but the site did not accept the click. Click the option itself.`)
     await sleep(150)
   }
 
@@ -302,10 +356,15 @@
       el.dispatchEvent(new Event('change', { bubbles: true }))
       return valueOf(el)
     }
-    if (isCombo(el)) { await chooseCombo(el, value); return valueOf(el) || value }
+    if (isCombo(el)) {
+      await chooseCombo(el, value)
+      const now = valueOf(el)
+      if (!now && isPopupButton(el) && el.isConnected) throw new Error('The choice does not show on the page. Take a new snapshot and check it.')
+      return now || value
+    }
     if (!isText(el)) throw new Error('That element cannot be filled. Use click.')
     type(el, value)
-    el.blur()
+    leave(el)
     await sleep(40)
     if (!el.value && !el.isContentEditable) throw new Error('The field rejected the value. Check its format.')
     return valueOf(el)
@@ -322,7 +381,7 @@
     password: (n, value) => act(n, async (el) => {
       if (el.type !== 'password') throw new Error('That is not a password field.')
       type(el, value)
-      el.blur()
+      leave(el)
       return 'filled'
     }),
     upload: (n, name, base64) => act(n, async (el) => {

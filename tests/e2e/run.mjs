@@ -111,6 +111,9 @@ try {
   const [sent] = site.submissions
   assert.equal(sent.name, 'Alex Doe')
   assert.equal(sent.country, 'Canada')
+  assert.equal(sent.school, 'Example College')
+  assert.equal(sent.degree, 'Diploma')
+  assert.equal(sent.city, 'Toronto', 'a field saved on blur is saved')
   assert.equal(sent.auth, 'yes')
   assert.equal(sent.sponsor, 'No')
   assert.equal(sent.news, 'false')

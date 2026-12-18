@@ -64,6 +64,7 @@ export const profile: Profile = {
     { group: 'Databases', items: ['PostgreSQL', 'SQLite', 'Redis', 'MongoDB'] },
     { group: 'Cloud & Tools', items: ['Docker', 'AWS', 'Git', 'GitHub Actions', 'Linux'] }
   ],
+  languages: [{ name: 'English', level: 'Fluent' }],
   claimPostingSkills: true
 }
 

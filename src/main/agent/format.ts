@@ -1,3 +1,4 @@
+import type { Profile } from '@shared/types'
 import type { PageItem } from '../browser/controller'
 
 const MAX_SNAPSHOT = 26_000
@@ -59,6 +60,17 @@ export const isForbiddenField = (question: string): boolean => FORBIDDEN.test(qu
 export const looksLikeFinalSubmit = (label: string): boolean =>
   /^(submit|send|finish|complete)( my| your| the)?( job)?( application| form)?( now)?$/i.test(label.trim()) ||
   /submit (my |your )?application/i.test(label)
+
+/** Sections a review page shows as blank although the profile has something for them. */
+export function emptySections(page: string, profile: Profile): string[] {
+  const sections: [string, unknown[]][] = [
+    ['Work Experience', profile.experience], ['Education', profile.education], ['Languages', profile.languages],
+    ['Skills', profile.skills], ['Certifications', profile.certifications]
+  ]
+  return sections
+    .filter(([name, entries]) => entries.length && new RegExp(`(^|\\n)\\s*${name}\\s*\\n\\s*No Response`, 'i').test(page))
+    .map(([name]) => name)
+}
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
 

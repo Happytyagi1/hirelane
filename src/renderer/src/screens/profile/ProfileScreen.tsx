@@ -5,7 +5,7 @@ import { Dialog } from '../../components/Dialog'
 import { useNav } from '../../lib/nav'
 import { attempt, toast } from '../../lib/toast'
 import { DetailsSection } from './DetailsSection'
-import { CertificationsSection, EducationSection, ExperienceSection, ProjectsSection } from './HistorySections'
+import { CertificationsSection, EducationSection, ExperienceSection, LanguagesSection, ProjectsSection } from './HistorySections'
 import { SavedAnswers } from './SavedAnswers'
 import { SkillsSection } from './SkillsSection'
 
@@ -18,6 +18,7 @@ const SECTIONS = [
   ['experience', 'Experience'],
   ['projects', 'Projects'],
   ['certifications', 'Certifications'],
+  ['languages', 'Languages'],
   ['answers', 'Saved answers']
 ] as const
 
@@ -89,6 +90,7 @@ export function ProfileScreen() {
           <ExperienceSection profile={draft} patch={patch} />
           <ProjectsSection profile={draft} patch={patch} />
           <CertificationsSection profile={draft} patch={patch} />
+          <LanguagesSection profile={draft} patch={patch} />
           <SavedAnswers />
         </div>
       </div>

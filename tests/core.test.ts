@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({}))
 
-import { formatSnapshot, isForbiddenField, looksLikeFinalSubmit, needsCandidateAnswer, pageContains } from '../src/main/agent/format'
+import { emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, needsCandidateAnswer, pageContains } from '../src/main/agent/format'
 import { Store, urlKey } from '../src/main/store'
+import { profile } from './documents/fixture'
 
 describe('questions only the candidate can answer', () => {
   it.each([
@@ -24,6 +25,12 @@ describe('questions only the candidate can answer', () => {
 it('recognizes the button that sends the application', () => {
   for (const l of ['Submit', 'Submit application', 'Submit your application', 'Send application', ' Submit ']) expect(looksLikeFinalSubmit(l)).toBe(true)
   for (const l of ['Apply', 'Next', 'Save and continue', 'Submit resume later', 'Sign in']) expect(looksLikeFinalSubmit(l)).toBe(false)
+})
+
+it('finds sections a review page shows blank although the profile has entries', () => {
+  const page = 'Review\nWork Experience\nNo Response\nEducation\n No Response\nLanguages\nEnglish\nSkills\nPython\nWebsites\nNo Response'
+  expect(emptySections(page, { ...profile, experience: [] })).toEqual(['Education'])
+  expect(emptySections(page, { ...profile, experience: [], education: [] })).toEqual([])
 })
 
 it('accepts a confirmation only when the page shows it', () => {

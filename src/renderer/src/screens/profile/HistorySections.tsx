@@ -108,3 +108,24 @@ export function CertificationsSection({ profile, patch }: Props) {
     </FormSection>
   )
 }
+
+export function LanguagesSection({ profile, patch }: Props) {
+  return (
+    <FormSection id="languages" title="Languages" hint="Languages you speak, for forms that ask. They are not printed on your resume.">
+      <ListEditor
+        items={profile.languages}
+        onChange={(languages) => patch({ languages })}
+        create={() => ({ name: '', level: '' })}
+        addLabel="Add language"
+        name={(item) => item.name}
+      >
+        {(item, set) => (
+          <div className="grid-2">
+            <TextField label="Language" placeholder="English" value={item.name} onChange={(e) => set({ name: e.target.value })} />
+            <TextField label="Level" placeholder="Native, Fluent, Intermediate or Beginner" value={item.level} onChange={(e) => set({ level: e.target.value })} />
+          </div>
+        )}
+      </ListEditor>
+    </FormSection>
+  )
+}

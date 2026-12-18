@@ -16,12 +16,14 @@ export const ProfileSchema: z.ZodType<Profile> = z.object({
   projects: z.array(z.object({ id: text, name: text, tech: z.array(text), date: text, links, bullets })),
   certifications: z.array(z.object({ name: text, issuer: text, date: text })),
   skills: z.array(z.object({ group: text, items: z.array(text) })),
+  // Profiles saved before languages existed have none.
+  languages: z.array(z.object({ name: text, level: text })).default([]),
   claimPostingSkills: z.boolean()
 })
 
 const EMPTY: Profile = {
   name: '', email: '', phone: '', location: '', links: [], education: [], experience: [],
-  projects: [], certifications: [], skills: [], claimPostingSkills: true
+  projects: [], certifications: [], skills: [], languages: [], claimPostingSkills: true
 }
 
 /** Kept in the local database. The first start imports profile.json from the data folder or profile/. */

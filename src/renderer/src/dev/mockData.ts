@@ -128,6 +128,7 @@ export function profile(): Profile {
     }],
     certifications: [{ name: 'Cloud Practitioner', issuer: 'AWS', date: 'May 2026' }],
     skills: [{ group: 'Languages', items: ['TypeScript', 'JavaScript', 'Python', 'SQL'] }, { group: 'Tools', items: ['React', 'Node.js', 'Git', 'Docker'] }],
+    languages: [{ name: 'English', level: 'Fluent' }],
     claimPostingSkills: true
   }
 }

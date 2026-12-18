@@ -1,6 +1,7 @@
 // A small job site with the awkward parts of real ones: a form in a cross-origin
 // iframe, a custom dropdown, hidden file and radio inputs, Yes/No buttons, state
-// kept by event handlers, and server-side validation.
+// kept by event handlers, and server-side validation. The education part copies
+// Workday: a search box that needs Enter, a button list and a field saved on blur.
 import { createServer } from 'node:http'
 
 const page = (title, body) => `<!doctype html><meta charset="utf-8"><title>${title}</title>
@@ -29,6 +30,13 @@ const form = page('Application form', `
     <label><input class="hide" type="radio" name="auth" value="no"><span>No</span></label></fieldset>
   <div role="group" aria-label="Will you need visa sponsorship? *">
     <button type="button" data-sponsor="Yes">Yes</button><button type="button" data-sponsor="No">No</button></div>
+  <h3>Education</h3><p id="education">No Response</p>
+  <div data-automation-id="formField-school"><label for="school">School or University *</label>
+    <div data-automation-id="multiSelectContainer"><span id="chip"></span><input id="school" type="text" data-uxi-widget-type="selectinput" autocomplete="off"></div></div>
+  <div id="results" class="options"></div>
+  <fieldset><legend>Degree *</legend><button type="button" id="degree" aria-haspopup="listbox" aria-label="Select One Required" value="">Select One</button></fieldset>
+  <div id="degrees" class="options"></div>
+  <label for="city">City *</label><input id="city" type="text">
   <label for="sin">Social insurance number</label><input id="sin" type="text">
   <label for="why">Why do you want this role? *</label><textarea id="why"></textarea>
   <label><input type="checkbox" id="news" checked> Send me marketing emails</label>
@@ -56,6 +64,24 @@ const form = page('Application form', `
       $('list').hidden = false
     }
     $('country').addEventListener('input', () => setTimeout(render, 300))
+    const options = (box, names, choose) => $(box).replaceChildren(...names.map((name) => {
+      const d = document.createElement('div'); d.dataset.automationId = 'promptOption'; d.textContent = name
+      d.onclick = () => { $(box).replaceChildren(); choose(name) }
+      return d
+    }))
+    $('school').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return
+      const found = ['Example College', 'Example University', 'Other'].filter((s) => s.toLowerCase().includes($('school').value.toLowerCase()))
+      setTimeout(() => options('results', found, (name) => {
+        state.school = name; $('school').value = ''; $('education').textContent = name
+        $('chip').innerHTML = '<span data-automation-id="selectedItem"><span data-automation-id="promptOption">' + name + '</span></span>'
+      }), 400)
+    })
+    $('degree').onclick = () => options('degrees', ['Bachelor', 'Diploma'], (name) => {
+      state.degree = name; $('degree').textContent = name; $('degree').value = 'a1b2c3d4e5f6'
+      $('degree').setAttribute('aria-label', name + ' Required')
+    })
+    $('city').addEventListener('focusout', () => { state.city = $('city').value })
     $('send').onclick = async () => {
       const body = new FormData()
       for (const [k, v] of Object.entries(state)) body.append(k, v)
@@ -66,7 +92,7 @@ const form = page('Application form', `
     }
   </script>`)
 
-const REQUIRED = { name: 'Full name', email: 'Email', country: 'Country', auth: 'Work authorization', sponsor: 'Sponsorship', why: 'Why', resume: 'Resume', cover: 'Cover letter' }
+const REQUIRED = { name: 'Full name', email: 'Email', country: 'Country', school: 'School', degree: 'Degree', city: 'City', auth: 'Work authorization', sponsor: 'Sponsorship', why: 'Why', resume: 'Resume', cover: 'Cover letter' }
 
 export async function startSite() {
   const submissions = []

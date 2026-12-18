@@ -45,6 +45,8 @@ export interface Profile {
   projects: ProfileProject[]
   certifications: { name: string; issuer: string; date: string }[]
   skills: { group: string; items: string[] }[]
+  /** Spoken languages, for forms that ask. They are not printed on the resume. */
+  languages: { name: string; level: string }[]
   /**
    * The candidate has confirmed they know the technical skills a posting asks
    * for, so those may be listed under skills. They are never turned into
