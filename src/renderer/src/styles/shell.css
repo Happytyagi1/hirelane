@@ -1,0 +1,86 @@
+.shell { display: grid; grid-template-columns: 204px minmax(0, 1fr); height: 100%; }
+
+.sidebar {
+  display: flex; flex-direction: column; gap: 2px; padding: 0 10px 12px;
+  background: var(--sidebar); border-right: 1px solid var(--line);
+}
+.brand {
+  display: flex; align-items: center; gap: 9px; height: 52px; margin: 0 -10px 6px; padding: 0 17px;
+  font-size: 15px; font-weight: 650; letter-spacing: -0.015em; -webkit-app-region: drag;
+}
+.logo-road { fill: light-dark(#173233, #24494a); }
+.logo-edge { stroke: #f3f7f6; stroke-width: 2.4; stroke-linecap: round; }
+.logo-dash { stroke: var(--turn); stroke-width: 2; stroke-linecap: round; }
+
+.nav-item {
+  display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 9px;
+  border-radius: var(--radius); color: var(--text-2); font-weight: 500; text-align: left;
+  transition: background 120ms, color 120ms;
+}
+.nav-item:hover { background: var(--hover); color: var(--text); }
+.nav-item[aria-current] { background: light-dark(#dfe5e4, #262d2e); color: var(--text); font-weight: 600; }
+.nav-item[aria-current] svg { color: var(--accent-text); }
+.nav-label { flex: 1; }
+.nav-count { font-size: 12px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.nav-count.alert { min-width: 20px; padding: 0 6px; border-radius: 5px; background: var(--turn); color: var(--on-turn); font-weight: 650; text-align: center; line-height: 19px; }
+.nav-gap { flex: 1; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.8s ease-in-out infinite; }
+.live-dot.still { animation: none; background: var(--text-3); }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+.main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+.titlebar {
+  display: flex; align-items: center; flex: none; height: var(--titlebar); padding: 0 150px 0 20px;
+  -webkit-app-region: drag;
+}
+.titlebar h1 { font-size: 14px; }
+.screen { display: flex; flex-direction: column; flex: 1; min-height: 0; animation: appear 140ms var(--ease); }
+@keyframes appear { from { opacity: 0; } }
+.scroll { flex: 1; min-height: 0; overflow: auto; }
+.scroll:first-child { border-top: 1px solid var(--line); }
+
+.request-banner {
+  display: flex; align-items: center; gap: 10px; flex: none; min-height: 44px; margin-bottom: 8px; padding: 6px 12px 6px 20px;
+  background: var(--turn); color: var(--on-turn);
+}
+.request-banner p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.on-amber { background: var(--on-turn); border-color: var(--on-turn); color: #fff; }
+.btn.on-amber:hover:not(:disabled) { background: #453100; }
+.btn.on-amber:focus-visible { outline-color: var(--on-turn); }
+
+/* Sits over the side panel only, so the native browser view never hides it. */
+.toasts { position: fixed; right: 12px; bottom: 12px; z-index: 10; display: grid; gap: 8px; width: 316px; }
+.toast {
+  display: flex; align-items: flex-start; gap: 9px; padding: 10px 8px 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--raised); box-shadow: var(--shadow);
+  animation: rise 180ms var(--ease);
+}
+.toast > svg { margin-top: 2px; color: var(--green-text); }
+.toast.error > svg { color: var(--red-text); }
+.toast p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast .icon-btn { margin-top: -2px; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
+.dialog {
+  width: 420px; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--raised); color: var(--text); box-shadow: var(--shadow); -webkit-app-region: no-drag;
+}
+.dialog[open] { animation: rise 160ms var(--ease); }
+.dialog::backdrop { background: rgb(8 16 16 / 0.42); }
+.dialog-body { padding: 20px; }
+.dialog h2 { margin-bottom: 6px; font-size: 15px; }
+.dialog p { color: var(--text-2); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+@media (max-width: 1120px) {
+  .shell { grid-template-columns: 76px minmax(0, 1fr); }
+  .sidebar { padding: 0 6px 10px; }
+  .brand { justify-content: center; padding: 0; margin: 0 -6px 6px; }
+  .brand span { display: none; }
+  .nav-item { position: relative; flex-direction: column; justify-content: center; gap: 3px; min-height: 50px; padding: 0; font-size: 11px; }
+  .nav-label { flex: none; }
+  .nav-count { position: absolute; top: 4px; left: calc(50% + 9px); font-size: 11px; line-height: 15px; }
+  .nav-count.alert { min-width: 16px; padding: 0 4px; line-height: 15px; }
+  .live-dot { position: absolute; top: 8px; left: calc(50% + 12px); }
+  .toasts { width: 304px; }
+}

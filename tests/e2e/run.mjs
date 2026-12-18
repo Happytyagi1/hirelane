@@ -14,13 +14,14 @@ const output = join(import.meta.dirname, 'output')
 const dataDir = mkdtempSync(join(tmpdir(), 'hirelane-e2e-'))
 mkdirSync(output, { recursive: true })
 const profile = { ...JSON.parse(readFileSync(join(root, 'profile/example.json'), 'utf8')), claimPostingSkills: true }
-const profilePath = join(dataDir, 'profile.json')
-writeFileSync(profilePath, JSON.stringify(profile))
+writeFileSync(join(dataDir, 'profile.json'), JSON.stringify(profile))
 
 const site = await startSite()
 const claude = await startClaude(profile)
-const app = spawn(electron, ['--remote-debugging-port=0', root], {
-  env: { ...process.env, HIRELANE_DATA_DIR: dataDir, HIRELANE_PROFILE: profilePath, ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url }
+// HIRELANE_EXE tests a packaged build instead of the source folder.
+const exe = process.env.HIRELANE_EXE
+const app = spawn(exe ?? electron, ['--remote-debugging-port=0', ...(exe ? [] : [root])], {
+  env: { ...process.env, HIRELANE_DATA_DIR: dataDir, ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url }
 })
 let log = ''
 const port = await new Promise((done, fail) => {
@@ -90,6 +91,7 @@ try {
   assert.equal(request.questions.length, 2)
   assert.equal((await api('listApplications'))[0].status, 'needs_input')
   await screenshot('2-question')
+  if (process.env.HIRELANE_HOLD) await new Promise((r) => setTimeout(r, 1000 * process.env.HIRELANE_HOLD))
   await api('respond', {
     requestId: request.id, action: 'continue',
     answers: request.questions.map((q, i) => ({ questionId: q.id, value: i ? 'No' : 'Yes', remember: true }))

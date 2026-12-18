@@ -24,7 +24,7 @@ const EMPTY: Profile = {
   projects: [], certifications: [], skills: [], claimPostingSkills: true
 }
 
-/** Kept in the local database. First start imports profile/profile.json if it exists. */
+/** Kept in the local database. The first start imports profile.json from the data folder or profile/. */
 export class ProfileStore {
   private value: Profile
 
@@ -41,8 +41,9 @@ export class ProfileStore {
   }
 
   private importFile(): Profile {
-    const file = process.env['HIRELANE_PROFILE'] ?? join(app.getAppPath(), 'profile', 'profile.json')
-    if (!existsSync(file)) return EMPTY
+    const places = [join(app.getPath('userData'), 'profile.json'), join(app.getAppPath(), 'profile', 'profile.json')]
+    const file = places.find((path) => existsSync(path))
+    if (!file) return EMPTY
     const profile = ProfileSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
     this.store.set('profile', JSON.stringify(profile))
     return profile

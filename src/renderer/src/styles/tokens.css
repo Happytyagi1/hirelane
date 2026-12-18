@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#ffffff, #15191a);
+  --sidebar: light-dark(#f2f4f3, #0f1213);
+  --subtle: light-dark(#f6f8f7, #1b2021);
+  --hover: light-dark(#eceff0, #242a2b);
+  --raised: light-dark(#ffffff, #1e2425);
+  --line: light-dark(#e0e5e4, #2b3233);
+  --control: light-dark(#8a9694, #69757a);
+  --text: light-dark(#161c1c, #e8eceb);
+  --text-2: light-dark(#475250, #b0bab8);
+  --text-3: light-dark(#5f6b69, #929d9a);
+
+  --accent: light-dark(#0b6566, #57bdb8);
+  --accent-hover: light-dark(#084f50, #74cfca);
+  --on-accent: light-dark(#ffffff, #062322);
+  --accent-soft: light-dark(#dff0ee, #14383a);
+  --accent-text: light-dark(#0a5a5b, #7ad0cb);
+
+  --blue-soft: light-dark(#e4eefa, #1a3048);
+  --blue-text: light-dark(#1c548f, #94c1f2);
+  --green-soft: light-dark(#e1f3e4, #183822);
+  --green-text: light-dark(#1d6433, #86d297);
+  --amber-soft: light-dark(#fdefd3, #3c2c10);
+  --amber-text: light-dark(#7a4800, #f0bf69);
+  --red-soft: light-dark(#fbe8e5, #42201d);
+  --red-text: light-dark(#a32a23, #f5a097);
+  --grey-soft: light-dark(#e9edec, #2a3132);
+  --danger: light-dark(#b3322b, #e0665d);
+  --on-danger: light-dark(#ffffff, #250806);
+
+  /* Reserved for one meaning: it is your turn. */
+  --turn: #f4b942;
+  --on-turn: #2a1c00;
+
+  --shadow: 0 8px 28px light-dark(rgb(15 30 30 / 0.16), rgb(0 0 0 / 0.5));
+  --radius: 6px;
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --titlebar: 40px;
+}
+
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+.tone-neutral { --tone-soft: var(--grey-soft); --tone-text: var(--text-2); }
+.tone-accent { --tone-soft: var(--accent-soft); --tone-text: var(--accent-text); }
+.tone-blue { --tone-soft: var(--blue-soft); --tone-text: var(--blue-text); }
+.tone-green { --tone-soft: var(--green-soft); --tone-text: var(--green-text); }
+.tone-amber { --tone-soft: var(--amber-soft); --tone-text: var(--amber-text); }
+.tone-red { --tone-soft: var(--red-soft); --tone-text: var(--red-text); }

@@ -41,7 +41,9 @@
     return el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: false }) : true
   }
   // Styled radios and checkboxes are often invisible; their label is what people see.
-  const shown = (el) => visible(el) || (isCheck(el) && [...(el.labels || [])].some(visible))
+  // Inputs hidden from assistive technology are widget internals or spam traps.
+  const internal = (el) => isText(el) && (el.getAttribute('aria-hidden') === 'true' || (el.tabIndex < 0 && getComputedStyle(el).opacity === '0'))
+  const shown = (el) => (visible(el) && !internal(el)) || (isCheck(el) && [...(el.labels || [])].some(visible))
 
   const byIds = (el, attr) => {
     const root = el.getRootNode()
@@ -52,15 +54,18 @@
     byIds(el, 'aria-labelledby') || clean(el.getAttribute('aria-label')) ||
     clean([...(el.labels || [])].map((l) => l.innerText).join(' '))
 
+  const LABELS = 'legend, label, [class*="label" i], [class*="question" i]'
+  const isOptionLabel = (l) => l.control?.type === 'checkbox' || l.control?.type === 'radio' || !!l.querySelector('[type=checkbox], [type=radio]')
+  // The closest label that is clearly about this element: once an ancestor
+  // holds several, it is a whole form section and says nothing about one field.
   const nearbyQuestion = (el) => {
     let node = el.parentElement
     for (let i = 0; node && i < 6; i++, node = node.parentElement) {
       if (node.tagName === 'FORM' || node === document.body) break
-      const label = node.querySelector('legend, label, [class*="label" i], [class*="question" i]')
-      if (label && !label.contains(el)) {
-        const text = clean(label.innerText)
-        if (text && text.length < 600) return text
-      }
+      const found = [...node.querySelectorAll(LABELS)].filter((l) => !l.contains(el) && !isOptionLabel(l) && clean(l.innerText))
+      const outer = found.filter((l) => !found.some((other) => other !== l && other.contains(l)))
+      if (outer.length > 1) break
+      if (outer.length === 1) return clean(outer[0].innerText)
     }
     return ''
   }
@@ -120,7 +125,7 @@
       n: refOf(el), kind,
       label: cut(labelOf(el), 400),
       group: kind === 'link' || kind === 'option' ? '' : cut(groupOf(el), 400),
-      value: cut(valueOf(el) || '', 300),
+      value: isCheck(el) ? '' : cut(valueOf(el) || '', 300),
       checked: isCheck(el) ? checked(el) : el.getAttribute('aria-pressed') === 'true' || undefined,
       disabled: el.disabled || el.getAttribute('aria-disabled') === 'true' || undefined,
       required: required(el) || undefined,

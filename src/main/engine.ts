@@ -25,7 +25,7 @@ export interface EngineDeps {
   onActivity(entry: ActivityEntry): void
   onApplications(): void
   /** The user is needed; the window may be in the background. */
-  onAttention(title: string): void
+  onAttention(title: string, needsKeyboard: boolean): void
 }
 
 /** Works through the queue, one application at a time. */
@@ -174,7 +174,7 @@ export class Engine {
     const answered = new Promise<InputResponse>((resolve, reject) => { this.answer = { resolve, reject } })
     onApplications()
     this.push()
-    onAttention(request.title)
+    onAttention(request.title, request.kind !== 'handoff')
     try {
       const response = await answered
       store.updateApplication(id, { status: 'running', statusNote: 'Applying now' })

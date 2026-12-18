@@ -27,7 +27,7 @@ function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1000, minHeight: 640, show: false,
     title: 'Hirelane', titleBarStyle: 'hidden', titleBarOverlay: bar(),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111817' : '#f6f8f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#15191a' : '#ffffff',
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true }
   })
   win.once('ready-to-show', () => win.show())
@@ -40,8 +40,11 @@ function createWindow(): BrowserWindow {
   return win
 }
 
-function attention(title: string): void {
-  if (!window || window.isFocused()) return
+function attention(title: string, needsKeyboard: boolean): void {
+  if (!window) return
+  // Otherwise number keys and Enter would go to the job page instead of the question.
+  if (needsKeyboard) window.webContents.focus()
+  if (window.isFocused()) return
   window.flashFrame(true)
   const note = new Notification({ title: 'Hirelane needs you', body: title })
   note.on('click', () => { window?.show(); window?.focus() })
