@@ -9,7 +9,9 @@ import type { BrowserController } from '../browser/controller'
 import { costOf, createClaude } from '../claude'
 import { analyzePosting, coverLetterToPdf, resumeToPdf, tailorResume, writeCoverLetter } from '../documents'
 import type { Store } from '../store'
-import { emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, needsCandidateAnswer, pageContains } from './format'
+import {
+  betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, skipsResume
+} from './format'
 import { firstMessage, SYSTEM } from './prompt'
 import { toolDefinitions, TOOLS, type ToolInput, type ToolName } from './tools'
 
@@ -46,6 +48,8 @@ type ToolOutput = Anthropic.Beta.BetaToolResultBlockParam['content']
 
 const NAVIGATION_LABEL = /next|continue|back|submit|apply|save|upload|attach|add|remove|sign|create|edit|close|cancel/i
 
+const KEEP_RESUME = 'The candidate always applies with a resume. Choose the option to upload one instead, or use handoff if there is none.'
+
 const fileSafe = (s: string) =>
   s.normalize('NFKD').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 40)
 const short = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
@@ -59,7 +63,10 @@ export class ApplicationRun {
   private filled = new Map<string, string>()
   private startedAt = new Date()
   private unconfirmed = 0
-  private warnedEmpty = false
+  private coverLetterPlace = false
+  private resume: 'missing' | 'reported' | 'settled' = 'missing'
+  /** What Claude was already told is missing. Each gap is pointed out once. */
+  private reminded = new Set<string>()
 
   constructor(private app: Application, private ctx: RunContext) {}
 
@@ -118,7 +125,9 @@ export class ApplicationRun {
   }
 
   private async look(): Promise<string> {
-    return formatSnapshot(await this.ctx.browser.items(), this.ctx.browser.state().url)
+    const items = await this.ctx.browser.items()
+    this.coverLetterPlace ||= offersCoverLetter(items)
+    return formatSnapshot(items, this.ctx.browser.state().url)
   }
 
   private async loop(opening: string): Promise<RunResult> {
@@ -256,6 +265,7 @@ export class ApplicationRun {
         const { instructions } = input as ToolInput<'handoff'>
         await ctx.ask({ kind: 'handoff', title: 'Your turn', instructions })
         await browser.settle()
+        if (this.resume === 'reported') this.resume = 'settled'
         return `The candidate pressed Continue.\n${await this.look()}`
       }
       case 'finish':
@@ -283,6 +293,7 @@ export class ApplicationRun {
   private async fillForm({ fields }: ToolInput<'fill_form'>): Promise<string> {
     const { browser, log, gate } = this.ctx
     const report: string[] = []
+    const before = await browser.items()
     for (const field of fields) {
       await gate()
       try {
@@ -295,6 +306,14 @@ export class ApplicationRun {
           throw new Error('This choice has no readable question. Find the question with read_page, then pass answer_id or use ask_user.')
         }
         this.checkField(`${item.group ?? ''} ${item.label}`, field.answer_id)
+        if (isOption && field.value === 'true' && skipsResume(item.label)) throw new Error(KEEP_RESUME)
+        const isList = item.kind === 'select' || item.kind === 'combobox'
+        const degree = isList && betterDegree(`${item.group ?? ''} ${item.label}`, field.value, item.options, this.ctx.profile)
+        // Without a list of options this is only a suggestion, so it is made once.
+        if (degree && (item.options || !this.reminded.has(`degree ${question}`))) {
+          this.reminded.add(`degree ${question}`)
+          throw new Error(`Choose "${degree}": it is the closest match to the candidate's diploma.`)
+        }
         const now = await browser.fill(field.ref, field.value)
         const value = isOption ? (now === 'true' ? item.label : '') : now
         if (value) this.filled.set(question, value)
@@ -306,10 +325,13 @@ export class ApplicationRun {
       }
     }
     await browser.settle(250)
-    const problems = (await browser.items()).filter((i) => i.error || i.kind === 'message')
+    const after = await browser.items()
+    const problems = after.filter((i) => i.error || i.kind === 'message')
     if (problems.length) {
       report.push('On the page now:', ...problems.map((p) => `${p.ref ?? '!'} ${p.label}${p.error ? `: ${p.error}` : ''}`))
     }
+    const appeared = newFields(before, after)
+    if (appeared.length) report.push('New fields appeared. Fill them too:', formatSnapshot(appeared, browser.state().url))
     return report.join('\n')
   }
 
@@ -317,6 +339,7 @@ export class ApplicationRun {
     const { browser, log, store, settings } = this.ctx
     const item = await browser.describe(ref)
     if (item.kind === 'radio' || item.kind === 'checkbox') throw new Error('Use fill_form for radio buttons and checkboxes.')
+    if (skipsResume(item.label)) throw new Error(KEEP_RESUME)
     // Some forms answer questions with plain Yes/No buttons.
     const answers = item.kind === 'button' && item.label.length < 40 && !!item.group && item.group !== item.label
     if (answers && !NAVIGATION_LABEL.test(item.label)) {
@@ -325,13 +348,11 @@ export class ApplicationRun {
     }
 
     const submits = final_submit || looksLikeFinalSubmit(item.label)
-    if (submits && !this.warnedEmpty) {
-      const empty = emptySections(await browser.text(), this.ctx.profile)
-      if (empty.length) {
-        this.warnedEmpty = true
-        throw new Error(`Not sent yet. The profile has entries for these blank sections: ${empty.join(', ')}. Go back and fill them, then submit.`)
-      }
+    if (submits && this.resume !== 'settled') {
+      this.resume = 'reported'
+      throw new Error('Not sent: the resume has not been attached in this run. Attach it. If there is no place for it, or it is already attached, use handoff so the candidate can check, then submit.')
     }
+    if (submits || movesOn(item.label)) await this.checkGaps(submits)
     if (submits && settings.reviewBeforeSubmit) {
       await this.ctx.ask({
         kind: 'review', title: 'Ready to submit',
@@ -346,6 +367,27 @@ export class ApplicationRun {
     return `${await this.look()}\n<page_text>\n${(await browser.text()).slice(0, 5000)}\n</page_text>`
   }
 
+  /** Stops once for each thing left out, so optional parts are skipped on purpose and not by accident. */
+  private async checkGaps(submits: boolean): Promise<void> {
+    const { browser, profile } = this.ctx
+    const items = await browser.items()
+    const fresh = (names: string[]) => names.filter((n) => !this.reminded.has(n) && this.reminded.add(n))
+    const gaps: string[] = []
+
+    const sections = submits ? fresh(emptySections(await browser.text(), profile)) : []
+    if (sections.length) gaps.push(`The profile has entries for these blank sections: ${sections.join(', ')}. Go back and fill them.`)
+    const fields = fresh(blankFields(items))
+    if (fields.length) {
+      gaps.push(`These fields are blank: ${fields.slice(0, 25).map((f) => `"${short(f, 100)}"`).join(', ')}. ` +
+        'Fill each one from the profile or saved answers, and ask the candidate about the rest in one ask_user call. Leave blank only what does not apply or what they already skipped.')
+    }
+    const attached = [...this.filled.keys()].some((k) => /cover(ing)? ?letter/i.test(k))
+    if ((this.coverLetterPlace ||= offersCoverLetter(items)) && !attached && fresh(['cover letter']).length) {
+      gaps.push('The form has a place for a cover letter. Add one, unless the employer says not to.')
+    }
+    if (gaps.length) throw new Error(`Not pressed yet. ${gaps.join(' ')} Then press this again.`)
+  }
+
   private async upload({ ref, document }: ToolInput<'upload_document'>): Promise<string> {
     const { browser, log, store } = this.ctx
     const isResume = document === 'resume'
@@ -354,6 +396,7 @@ export class ApplicationRun {
     const path = isResume ? app?.resumePath : app?.coverLetterPath
     if (!path) throw new Error('That document is not available.')
     const name = await browser.upload(ref, path)
+    if (isResume) this.resume = 'settled'
     log('upload', isResume ? 'Attached your resume' : 'Attached your cover letter')
     this.filled.set(isResume ? 'Resume' : 'Cover letter', name)
     return `Attached ${name}.\n${await this.look()}`

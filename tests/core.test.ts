@@ -2,13 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({}))
 
-import { emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, needsCandidateAnswer, pageContains } from '../src/main/agent/format'
+import {
+  betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, skipsResume
+} from '../src/main/agent/format'
 import { Store, urlKey } from '../src/main/store'
 import { profile } from './documents/fixture'
 
 describe('questions only the candidate can answer', () => {
   it.each([
-    'Are you legally authorized to work in Canada?', 'Will you now or in the future require sponsorship?', 'Desired salary',
+    'Are you legally authorized to work in Canada?', 'Will you now or in the future require sponsorship?', 'Desired salary', 'Desired Pay', 'Date Available', 'When can you start?',
     'Gender', 'Race / Ethnicity', 'Are you a protected veteran?', 'Earliest start date', 'Are you willing to relocate?',
     'How many years of Python experience do you have?', 'Postal code', 'How did you hear about us?'
   ])('%s', (q) => expect(needsCandidateAnswer(q)).toBe(true))
@@ -31,6 +33,55 @@ it('finds sections a review page shows blank although the profile has entries', 
   const page = 'Review\nWork Experience\nNo Response\nEducation\n No Response\nLanguages\nEnglish\nSkills\nPython\nWebsites\nNo Response'
   expect(emptySections(page, { ...profile, experience: [] })).toEqual(['Education'])
   expect(emptySections(page, { ...profile, experience: [], education: [] })).toEqual([])
+})
+
+it('lists blank fields that matter, required or not', () => {
+  const field = (kind: string, label: string, more = {}) => ({ ref: 'f0e1', kind, label, ...more })
+  expect(blankFields([
+    field('text', 'First name', { value: 'Alex' }), field('text', 'Desired Pay'), field('text', 'Middle name'), field('text', 'Address line 2'),
+    field('text', 'Social insurance number'), field('select', 'Province', { value: '-- Select --' }), field('text', 'Locked', { disabled: true }),
+    field('radio', 'Yes', { group: 'Remote?' }), field('radio', 'No', { group: 'Remote?' }),
+    field('radio', 'Yes', { group: 'Student?', checked: true }), field('radio', 'No', { group: 'Student?' }),
+    field('file', 'Resume'), field('button', 'Next'), field('textarea', 'Cover letter')
+  ])).toEqual(['Desired Pay', 'Province', 'Remote?'])
+})
+
+it('notices an empty place for a cover letter', () => {
+  const item = (kind: string, label: string, more = {}) => [{ ref: 'f0e1', kind, label, ...more }]
+  expect(offersCoverLetter(item('button', 'Cover letter Attach a Cover Letter'))).toBe(true)
+  expect(offersCoverLetter(item('file', 'Attach', { group: 'Cover Letter' }))).toBe(true)
+  expect(offersCoverLetter(item('textarea', 'Cover letter', { value: 'Dear team' }))).toBe(false)
+  expect(offersCoverLetter(item('button', 'Cover letter Alex_Cover_Letter.pdf'))).toBe(false)
+  expect(offersCoverLetter(item('link', 'How to write a cover letter'))).toBe(false)
+  expect(offersCoverLetter(item('file', 'Resume'))).toBe(false)
+})
+
+it('never continues without a resume', () => {
+  for (const l of ['Without Resume', 'Apply without a resume', 'Continue without uploading a resume', 'Skip resume', 'Add resume later']) expect(skipsResume(l)).toBe(true)
+  for (const l of ['With Resume', 'Upload resume', 'Resume', 'Apply with CV', 'Autofill with Resume']) expect(skipsResume(l)).toBe(false)
+})
+
+it('matches a college diploma to an associate degree when the form has no diploma', () => {
+  const p = { ...profile, education: [{ ...profile.education[0]!, credential: 'Advanced Diploma, Software Engineering Technology' }] }
+  const options = ['High School Diploma/GED', "Associate's Degree", "Bachelor's Degree", 'Other']
+  expect(betterDegree('Degree', 'Other', options, p)).toBe("Associate's Degree")
+  expect(betterDegree('Degree', "Associate's Degree", options, p)).toBeNull()
+  expect(betterDegree('Degree', 'College Diploma', [...options, 'College Diploma'], p)).toBeNull()
+  expect(betterDegree('Country', 'Other', options, p)).toBeNull()
+  expect(betterDegree('What is the highest degree you have completed or are currently pursuing?', 'Other', undefined, p)).toBe("Associate's Degree")
+  expect(betterDegree('Degree', 'Advanced Diploma', undefined, p)).toBeNull()
+  expect(betterDegree('Degree', "Bachelor's Degree", options, { ...p, education: [{ ...p.education[0]!, credential: 'Bachelor of Science' }] })).toBeNull()
+})
+
+it('finds follow-up questions that appear while filling', () => {
+  const graduated = { ref: 'f0e1', kind: 'select', label: 'Did you graduate?' }
+  const pursuing = { ref: 'f0e2', kind: 'select', label: 'Are you actively pursuing this degree?' }
+  expect(newFields([graduated], [graduated, pursuing, { ref: 'f0e3', kind: 'button', label: 'Remove' }])).toEqual([pursuing])
+})
+
+it('recognizes buttons that leave a form page', () => {
+  for (const l of ['Next', 'Save and Continue', 'Review', 'Continue']) expect(movesOn(l)).toBe(true)
+  for (const l of ['Back', 'Save', 'Add another', 'Preview resume']) expect(movesOn(l)).toBe(false)
 })
 
 it('accepts a confirmation only when the page shows it', () => {

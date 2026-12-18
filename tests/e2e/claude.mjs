@@ -12,7 +12,14 @@ const form = {}
 
 // Each step gets the latest tool results and returns the next tool calls.
 const APPLY = [
-  (t) => call('click', { ref: find(t, /link "Apply/) }),
+  (t) => {
+    form.apply = find(t, /link "Apply/)
+    return call('click', { ref: find(t, /button "Without Resume/) })
+  },
+  (t, all) => {
+    all.expect(/always applies with a resume/, t, 'applying without a resume is refused')
+    return call('click', { ref: form.apply })
+  },
   () => call('go_to', { url: 'http://192.168.1.1/' }),
   (t, all) => {
     all.expect(/not a public website/, t, 'private addresses are refused')
@@ -21,7 +28,7 @@ const APPLY = [
   (t) => {
     Object.assign(form, {
       name: find(t, /"Full name/), email: find(t, /"Email/), country: find(t, /combobox "Country/), sin: find(t, /insurance number/),
-      school: find(t, /combobox "School/), degree: find(t, /combobox "Degree/), city: find(t, /"City/),
+      school: find(t, /combobox "School/), degree: find(t, /combobox "Degree/), city: find(t, /"City/), pay: find(t, /"Desired Pay/), grad: find(t, /"Did you graduate/),
       yes: find(t, /radio "Yes"/), sponsorNo: find(t, /button "No"/), why: find(t, /textarea "Why/), news: find(t, /checkbox "Send me/),
       resume: find(t, /file "Resume/), cover: find(t, /file "Cover letter/), attach: find(t, /button "Attach resume/), send: find(t, /button "Submit/)
     })
@@ -29,7 +36,7 @@ const APPLY = [
   },
   () => call('fill_form', { fields: [
     { ref: form.name, value: 'Alex Doe' }, { ref: form.email, value: 'alex@example.com' }, { ref: form.country, value: 'Canada' },
-    { ref: form.degree, value: 'Diploma' }, { ref: form.city, value: 'Toronto' },
+    { ref: form.degree, value: 'Diploma' }, { ref: form.city, value: 'Toronto' }, { ref: form.grad, value: 'No' },
     { ref: form.yes, value: 'true' }, { ref: form.sin, value: '123' }, { ref: form.news, value: 'false' },
     { ref: form.why, value: 'I built two web apps with Node.js and React, and I want to do that work every day.' }
   ] }),
@@ -38,7 +45,8 @@ const APPLY = [
     all.expect(new RegExp(`${form.degree}: ok, now "Diploma"`), t, 'a button list reports its text, not its internal id')
     all.expect(new RegExp(`${form.yes}: FAILED. Only the candidate`), t, 'work authorization is not guessed')
     all.expect(new RegExp(`${form.sin}: FAILED. This asks for a private number`), t, 'a SIN is never typed')
-    return call('click', { ref: form.sponsorNo })
+    all.expect(/New fields appeared[^]*actively pursuing/, t, 'a follow-up question is noticed')
+    return [call('fill_form', { fields: [{ ref: find(t, /"Are you actively pursuing/), value: 'Yes' }] }), call('click', { ref: form.sponsorNo })]
   },
   (t, all) => {
     all.expect(/Only the candidate/, t, 'Yes/No buttons follow the same rule')
@@ -57,9 +65,11 @@ const APPLY = [
   },
   (t, all) => {
     all.expect(/blank sections: Education/, t, 'a blank section the profile could fill is caught before submitting')
+    all.expect(/fields are blank:.*"Desired Pay"/, t, 'a blank optional field is pointed out before submitting')
+    all.expect(/place for a cover letter/, t, 'a skipped cover letter is pointed out before submitting')
     return [
       call('finish', { result: 'submitted', confirmation: 'Review', note: 'Sent' }),
-      call('fill_form', { fields: [{ ref: form.school, value: 'Nowhere School' }] }),
+      call('fill_form', { fields: [{ ref: form.school, value: 'Nowhere School' }, { ref: form.pay, value: '90000' }] }),
       call('fill_form', { fields: [{ ref: form.school, value: 'Example College' }] }),
       call('click', { ref: form.send, final_submit: true })
     ]
@@ -67,6 +77,7 @@ const APPLY = [
   (t, all) => {
     all.expect(/no Submit button has been pressed/, t, 'an application is not called sent before Submit is pressed')
     all.expect(new RegExp(`${form.school}: FAILED. No options appeared`), t, 'a search without results is reported as failed')
+    all.expect(new RegExp(`${form.pay}: FAILED. Only the candidate`), t, 'desired pay is not guessed')
     all.expect(new RegExp(`${form.school}: ok, now "Example College"`), t, 'a search box is searched and the result is chosen')
     all.expect(/Cover letter is required/, t, 'validation errors are seen')
     return call('upload_document', { ref: form.cover, document: 'cover_letter' })

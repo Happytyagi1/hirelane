@@ -39,11 +39,12 @@ export function formatSnapshot(items: PageItem[], url: string): string {
 const PERSONAL = new RegExp([
   'authori[sz]ed? to work', 'work authori[sz]ation', 'legally', 'eligib', 'entitled to work', 'right to work', 'sponsor',
   '\\bvisa\\b', 'immigration', 'work permit', 'citizen', 'permanent resident', 'nationality',
-  'salary', 'compensation', 'pay (rate|expect)', 'hourly rate', '\\bwage',
+  'salary', 'compensation', 'remuneration', 'pay (rate|range|expect)', '(desired|expected|target|minimum|preferred)( \\w+)? pay\\b', 'hourly rate', '\\bwage',
   'gender', 'pronoun', '\\bsex\\b', 'sexual', '\\brace\\b', 'racial', 'ethnic', 'hispanic', 'latin[oax]',
   'indigenous', 'aboriginal', 'visible minority', 'veteran', 'military', 'disabilit', 'accommodation',
   'criminal', 'convict', 'felony', 'background check', 'drug (test|screen)', 'security clearance',
   'relocat', 'willing to', 'able to commute', 'notice period', 'start date', 'available to start', 'availability', 'earliest',
+  'dates? (are you )?available', 'available (date|from|on)\\b', 'when (can|could|would) you (be )?(start|available|able to start)', 'when are you available',
   'years of', 'how many years', 'how long have you', '\\bgpa\\b', 'grade point',
   'date of birth', '\\bage\\b', '18 years', 'over 18', 'street address', 'address line', 'postal', 'zip code',
   'previously (worked|employed|applied)', 'worked (for|at) ', 'related to', 'relative', 'non-?compete', 'how did you hear', 'referred'
@@ -71,6 +72,58 @@ export function emptySections(page: string, profile: Profile): string[] {
     .filter(([name, entries]) => entries.length && new RegExp(`(^|\\n)\\s*${name}\\s*\\n\\s*No Response`, 'i').test(page))
     .map(([name]) => name)
 }
+
+const FILLABLE = ['text', 'email', 'tel', 'url', 'number', 'date', 'month', 'textarea', 'select', 'combobox', 'radio']
+// Blank is normal for these.
+const RARELY_NEEDED =
+  /^search\b|middle (name|initial)|preferred (first |last )?name|nickname|maiden|former name|suffix|prefix|salutation|extension|\bfax\b|(address|street)( line)? ?[23]|apartment|\bunit\b|\bsuite\b|(secondary|alternate|other|home|work) (phone|email)|twitter|facebook|instagram|tiktok|referral code|promo/i
+const PLACEHOLDER = /^\W*(please )?(select|choose|no selection|none selected)\b.{0,20}$/i
+
+/** Fields to fill in that were not on the page before, such as follow-up questions. */
+export const newFields = (before: PageItem[], after: PageItem[]): PageItem[] => {
+  const known = new Set(before.map((i) => i.ref))
+  return after.filter((i) => i.ref && !known.has(i.ref) && [...FILLABLE, 'checkbox', 'file'].includes(i.kind))
+}
+
+/** Questions still unanswered on the page that usually matter, required or not. */
+export function blankFields(items: PageItem[]): string[] {
+  const answered = new Set(items.filter((i) => i.kind === 'radio' && i.checked).map((i) => i.group))
+  const blank = items.filter((i) => i.ref && !i.disabled && FILLABLE.includes(i.kind) &&
+    (i.kind === 'radio' ? i.group && !answered.has(i.group) : !i.value || PLACEHOLDER.test(i.value)))
+  const names = blank.map((i) => (i.kind === 'radio' ? i.group! : i.label || i.group || '').trim())
+  return [...new Set(names)].filter((n) => n && !RARELY_NEEDED.test(n) && !COVER_LETTER.test(n) && !isForbiddenField(n))
+}
+
+const COVER_LETTER = /cover(ing)? ?letter|motivation(al)? letter|letter of (interest|motivation)/i
+
+/** Whether the page has a place for a cover letter that is still empty. */
+export function offersCoverLetter(items: PageItem[]): boolean {
+  const places = items.filter((i) => i.ref && !i.disabled && COVER_LETTER.test(`${i.group ?? ''} ${i.label}`) &&
+    (i.kind !== 'link' || /attach|upload|add/i.test(i.label)))
+  return places.length > 0 && !places.some((i) => (i.kind !== 'button' && i.value) || /\.(pdf|docx?|txt|rtf)\b/i.test(i.label))
+}
+
+/** Buttons that start or continue an application with no resume. */
+export const skipsResume = (label: string): boolean =>
+  /\b(without|no|skip)( (a|my|the|your|adding|attaching|uploading))*( a| my| your)? (resume|résumé|cv)\b|(resume|résumé|cv) later\b/i.test(label)
+
+/**
+ * The option to choose instead, when a form has no college diploma and something
+ * else was picked. An associate degree is its closest match.
+ */
+export function betterDegree(question: string, value: string, options: string[] | undefined, profile: Profile): string | null {
+  const diplomaOnly = profile.education.length > 0 && profile.education.every((e) => /\bdiploma\b/i.test(e.credential) && !/high school|bachelor|master/i.test(e.credential))
+  if (!diplomaOnly || !/degree|education|qualification|credential/i.test(question)) return null
+  // Custom dropdowns do not list their options in advance.
+  if (!options) return /^(other|bachelor|master|high school)/i.test(value.trim()) ? "Associate's Degree" : null
+  const associate = options.find((o) => /\bassociate/i.test(o))
+  const hasDiploma = options.some((o) => /diploma/i.test(o) && !/high school|secondary|\bged\b/i.test(o))
+  return associate && !hasDiploma && !/\bassociate/i.test(value) ? associate : null
+}
+
+/** Buttons that leave the current page of the form. */
+export const movesOn = (label: string): boolean =>
+  /^(next|continue|proceed|review|save (and|&) (continue|next|proceed|review))\b/i.test(label.trim())
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
 

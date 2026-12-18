@@ -50,7 +50,7 @@ export const TOOLS = {
     input: z.object({ ref, document: z.enum(['resume', 'cover_letter']) })
   },
   get_cover_letter: {
-    description: 'Get the cover letter as text, to paste into a required text box. Only when a cover letter is required.',
+    description: 'Get the cover letter as text, to paste into a cover letter text box.',
     input: z.object({})
   },
   fill_password: {

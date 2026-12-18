@@ -8,7 +8,7 @@ Built with Electron, React, TypeScript and the Claude API.
 
 - **Apply.** Paste one or more links. You see every click and keystroke in the built-in browser and can pause or stop at any time.
 - **Asks only what it must.** Questions come together on one short form, mostly one-tap. Answers can be remembered for the next application.
-- **Tailored documents.** A one-page, ATS-friendly PDF resume for each job, and a cover letter only when one is required.
+- **Tailored documents.** A one-page, ATS-friendly PDF resume for each job, and a cover letter whenever the form has a place for one.
 - **Pending.** Everything queued, waiting for you, paused or failed, with the reason.
 - **Applied.** Status, date, and the exact resume and cover letter that were sent. Filter, search and sort.
 - **Updates.** Reads your inbox (read-only), sorts replies into Important, Interviews, No response and Rejected, updates the application, and links each email to it.
