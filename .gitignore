@@ -1,0 +1,10 @@
+node_modules/
+out/
+release/
+*.log
+.env*
+# Personal data never belongs in git
+profile/*
+!profile/example.json
+*.sqlite*
+tests/e2e/output/
