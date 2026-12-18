@@ -40,6 +40,8 @@ const form = page('Application form', `
   <label for="city">City *</label><input id="city" type="text">
   <label for="grad">Did you graduate?</label><select id="grad"><option>Select one</option><option>Yes</option><option>No</option></select>
   <div id="follow"></div>
+  <label id="level-label">Highest degree completed or pursuing</label>
+  <div id="level" role="combobox" tabindex="0" aria-labelledby="level-label" aria-haspopup="listbox">Select one</div><div id="levels" class="options"></div>
   <label for="pay">Desired Pay</label><input id="pay" type="text">
   <label for="sin">Social insurance number</label><input id="sin" type="text">
   <label for="why">Why do you want this role? *</label><textarea id="why"></textarea>
@@ -90,6 +92,11 @@ const form = page('Application form', `
       $('follow').innerHTML = '<label for="pursuing">Are you actively pursuing this degree?</label><select id="pursuing"><option>Select one</option><option>Yes</option><option>No</option></select>'
       $('pursuing').addEventListener('change', () => { state.pursuing = $('pursuing').value })
     })
+    $('level').onclick = () => $('levels').replaceChildren(...["Associate's Degree", "Bachelor's Degree", 'Other'].map((name) => {
+      const d = document.createElement('div'); d.setAttribute('role', 'option'); d.textContent = name
+      d.onclick = () => { state.level = name; $('level').textContent = name; $('levels').replaceChildren() }
+      return d
+    }))
     $('city').addEventListener('focusout', () => { state.city = $('city').value })
     $('send').onclick = async () => {
       const body = new FormData()

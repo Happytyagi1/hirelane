@@ -64,6 +64,8 @@ export class ApplicationRun {
   private startedAt = new Date()
   private unconfirmed = 0
   private coverLetterPlace = false
+  /** The dropdown opened last by a click, so its options can be checked like a filled field. */
+  private openList = ''
   private resume: 'missing' | 'reported' | 'settled' = 'missing'
   /** What Claude was already told is missing. Each gap is pointed out once. */
   private reminded = new Set<string>()
@@ -340,6 +342,14 @@ export class ApplicationRun {
     const item = await browser.describe(ref)
     if (item.kind === 'radio' || item.kind === 'checkbox') throw new Error('Use fill_form for radio buttons and checkboxes.')
     if (skipsResume(item.label)) throw new Error(KEEP_RESUME)
+    if (item.kind === 'option' && this.openList) {
+      this.checkField(this.openList, answer_id)
+      const options = (await browser.items()).filter((i) => i.kind === 'option').map((i) => i.label)
+      const degree = betterDegree(this.openList, item.label, options, this.ctx.profile)
+      if (degree) throw new Error(`Choose "${degree}": it is the closest match to the candidate's diploma.`)
+      this.filled.set(short(this.openList, 120), item.label)
+    }
+    this.openList = item.kind === 'combobox' ? `${item.group && item.group !== item.label ? `${item.group} ` : ''}${item.label}` : ''
     // Some forms answer questions with plain Yes/No buttons.
     const answers = item.kind === 'button' && item.label.length < 40 && !!item.group && item.group !== item.label
     if (answers && !NAVIGATION_LABEL.test(item.label)) {

@@ -28,7 +28,7 @@ const APPLY = [
   (t) => {
     Object.assign(form, {
       name: find(t, /"Full name/), email: find(t, /"Email/), country: find(t, /combobox "Country/), sin: find(t, /insurance number/),
-      school: find(t, /combobox "School/), degree: find(t, /combobox "Degree/), city: find(t, /"City/), pay: find(t, /"Desired Pay/), grad: find(t, /"Did you graduate/),
+      school: find(t, /combobox "School/), degree: find(t, /combobox "Degree/), city: find(t, /"City/), pay: find(t, /"Desired Pay/), grad: find(t, /"Did you graduate/), level: find(t, /combobox "Highest degree/),
       yes: find(t, /radio "Yes"/), sponsorNo: find(t, /button "No"/), why: find(t, /textarea "Why/), news: find(t, /checkbox "Send me/),
       resume: find(t, /file "Resume/), cover: find(t, /file "Cover letter/), attach: find(t, /button "Attach resume/), send: find(t, /button "Submit/)
     })
@@ -67,6 +67,14 @@ const APPLY = [
     all.expect(/blank sections: Education/, t, 'a blank section the profile could fill is caught before submitting')
     all.expect(/fields are blank:.*"Desired Pay"/, t, 'a blank optional field is pointed out before submitting')
     all.expect(/place for a cover letter/, t, 'a skipped cover letter is pointed out before submitting')
+    return call('click', { ref: form.level })
+  },
+  (t) => {
+    form.associate = find(t, /option "Associate/)
+    return [call('click', { ref: find(t, /option "Other/) }), call('click', { ref: form.associate })]
+  },
+  (t, all) => {
+    all.expect(/Choose "Associate's Degree"/, t, 'a degree clicked in a dropdown is checked too')
     return [
       call('finish', { result: 'submitted', confirmation: 'Review', note: 'Sent' }),
       call('fill_form', { fields: [{ ref: form.school, value: 'Nowhere School' }, { ref: form.pay, value: '90000' }] }),
