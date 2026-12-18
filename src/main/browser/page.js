@@ -1,0 +1,342 @@
+/* Runs inside every frame of the job site. Reads the form and acts on it. */
+(() => {
+  if (window.__hirelane) return
+  const refs = new WeakMap()
+  const elements = new Map()
+  let next = 1
+  let acting = 0
+
+  const clean = (s) => (s || '').replace(/\s+/g, ' ').trim()
+  const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+  const refOf = (el) => {
+    let n = refs.get(el)
+    if (!n) { n = next++; refs.set(el, n); elements.set(n, new WeakRef(el)) }
+    return n
+  }
+  const get = (n) => {
+    const el = elements.get(n)?.deref()
+    if (!el || (!el.isConnected && !isFile(el))) throw new Error('That element is gone. Take a new snapshot.')
+    return el
+  }
+
+  const isFile = (el) => el.tagName === 'INPUT' && el.type === 'file'
+  const isCheck = (el) =>
+    (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) ||
+    ['checkbox', 'radio', 'switch'].includes(el.getAttribute('role'))
+  const isCombo = (el) => {
+    if (el.tagName === 'SELECT') return false
+    const popup = el.getAttribute('aria-haspopup')
+    return el.getAttribute('role') === 'combobox' || popup === 'listbox' ||
+      ['list', 'both'].includes(el.getAttribute('aria-autocomplete'))
+  }
+  const isText = (el) =>
+    el.tagName === 'TEXTAREA' || el.isContentEditable ||
+    (el.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'submit', 'button', 'image', 'reset', 'hidden'].includes(el.type))
+
+  const visible = (el) => {
+    const r = el.getBoundingClientRect()
+    if (r.width < 1 || r.height < 1) return false
+    return el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: false }) : true
+  }
+  // Styled radios and checkboxes are often invisible; their label is what people see.
+  const shown = (el) => visible(el) || (isCheck(el) && [...(el.labels || [])].some(visible))
+
+  const byIds = (el, attr) => {
+    const root = el.getRootNode()
+    return clean((el.getAttribute(attr) || '').split(/\s+/).filter(Boolean)
+      .map((id) => root.getElementById?.(id)?.innerText || '').join(' '))
+  }
+  const ownLabel = (el) =>
+    byIds(el, 'aria-labelledby') || clean(el.getAttribute('aria-label')) ||
+    clean([...(el.labels || [])].map((l) => l.innerText).join(' '))
+
+  const nearbyQuestion = (el) => {
+    let node = el.parentElement
+    for (let i = 0; node && i < 6; i++, node = node.parentElement) {
+      if (node.tagName === 'FORM' || node === document.body) break
+      const label = node.querySelector('legend, label, [class*="label" i], [class*="question" i]')
+      if (label && !label.contains(el)) {
+        const text = clean(label.innerText)
+        if (text && text.length < 600) return text
+      }
+    }
+    return ''
+  }
+  const groupOf = (el) => {
+    const group = el.closest('fieldset, [role=radiogroup], [role=group]')
+    if (group) {
+      const text = clean(group.querySelector('legend')?.innerText) || ownLabel(group)
+      if (text) return text
+    }
+    return nearbyQuestion(el)
+  }
+  const labelOf = (el) => {
+    const own = ownLabel(el)
+    if (own) return own
+    if (['BUTTON', 'A'].includes(el.tagName) || ['button', 'link', 'option', 'tab'].includes(el.getAttribute('role'))) {
+      return clean(el.innerText) || clean(el.title) || clean(el.querySelector('img')?.alt)
+    }
+    if (el.tagName === 'INPUT' && ['submit', 'button'].includes(el.type)) return clean(el.value)
+    return nearbyQuestion(el) || clean(el.placeholder) || clean(el.title) || clean(el.name)
+  }
+
+  const required = (el) =>
+    el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(ownLabel(el) || nearbyQuestion(el))
+  const checked = (el) => (el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true')
+  const valueOf = (el) => {
+    if (el.tagName === 'SELECT') return clean(el.selectedOptions[0]?.text)
+    if (isFile(el)) return [...el.files].map((f) => f.name).join(', ')
+    if (el.type === 'password') return el.value ? '(filled)' : ''
+    if (isCombo(el)) {
+      if (el.value) return clean(el.value)
+      if (el.tagName !== 'INPUT') return clean(el.innerText)
+      // react-select shows the choice next to the input, not in it
+      const control = el.closest('[class*="control" i]')
+      return clean(control?.querySelector('[class*="single-value" i], [class*="singleValue" i]')?.innerText)
+    }
+    return el.isContentEditable ? clean(el.innerText) : clean(el.value)
+  }
+
+  function* walk(root) {
+    for (const el of root.children || []) {
+      yield el
+      if (el.shadowRoot) yield* walk(el.shadowRoot)
+      yield* walk(el)
+    }
+  }
+
+  const INTERACTIVE = 'a[href], button, input:not([type=hidden]), select, textarea, [contenteditable=""], [contenteditable=true], ' +
+    '[role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=combobox], [role=option], [role=tab], [role=menuitem], [role=textbox]'
+
+  const describe = (el) => {
+    const role = el.getAttribute('role')
+    const kind =
+      isFile(el) ? 'file' : isCombo(el) ? 'combobox' : isCheck(el) ? (role || el.type)
+        : el.tagName === 'SELECT' ? 'select' : isText(el) ? (el.type === 'password' ? 'password' : el.tagName === 'INPUT' ? el.type : 'textarea')
+          : el.tagName === 'A' || role === 'link' ? 'link' : role === 'option' ? 'option' : 'button'
+    return {
+      n: refOf(el), kind,
+      label: cut(labelOf(el), 400),
+      group: kind === 'link' || kind === 'option' ? '' : cut(groupOf(el), 400),
+      value: cut(valueOf(el) || '', 300),
+      checked: isCheck(el) ? checked(el) : el.getAttribute('aria-pressed') === 'true' || undefined,
+      disabled: el.disabled || el.getAttribute('aria-disabled') === 'true' || undefined,
+      required: required(el) || undefined,
+      options: el.tagName === 'SELECT' ? [...el.options].map((o) => clean(o.text)).filter(Boolean) : undefined,
+      error: el.getAttribute('aria-invalid') === 'true' ? (byIds(el, 'aria-errormessage') || byIds(el, 'aria-describedby') || 'invalid') : undefined
+    }
+  }
+
+  const loose = new Set() // file inputs a page creates on click without adding them to the DOM
+
+  const snapshot = () => {
+    const out = []
+    for (const el of walk(document)) {
+      if (/^H[1-4]$/.test(el.tagName) && visible(el)) {
+        const text = clean(el.innerText)
+        if (text) out.push({ kind: 'heading', label: cut(text, 160) })
+      } else if (el.matches('[role=alert], [class*="error" i]') && !el.children.length && visible(el)) {
+        const text = clean(el.innerText)
+        if (text) out.push({ kind: 'message', label: cut(text, 240) })
+      } else if (el.matches(INTERACTIVE) && (isFile(el) || shown(el))) {
+        out.push(describe(el))
+      } else if (el.tagName === 'IFRAME' && visible(el) && el.getBoundingClientRect().width >= 290 &&
+        /recaptcha|hcaptcha|turnstile|arkoselabs|captcha/i.test(el.src + el.title)) {
+        out.push({ kind: 'message', label: 'A captcha is visible on the page.' })
+      }
+    }
+    for (const el of loose) out.push(describe(el))
+    return { title: document.title, width: innerWidth, height: innerHeight, items: out }
+  }
+
+  const text = () => clean2(document.body?.innerText || '')
+  const clean2 = (s) => s.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()
+
+  // ---------- Visible pointer ----------
+
+  let pointer, ring, hide
+  const show = async (el) => {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const target = visible(el) ? el : [...(el.labels || [])].find(visible) || el
+    const r = target.getBoundingClientRect()
+    if (!pointer?.isConnected) {
+      pointer = document.createElement('div')
+      ring = document.createElement('div')
+      for (const d of [pointer, ring]) {
+        d.setAttribute('aria-hidden', 'true')
+        d.style.cssText = 'all:initial;position:fixed;pointer-events:none;z-index:2147483647;transition:all .16s ease-out;'
+        document.documentElement.append(d)
+      }
+      pointer.style.cssText += 'width:18px;height:18px;border-radius:50%;background:#0f766ecc;border:2px solid #fff;box-shadow:0 1px 6px #0006;left:50%;top:50%;'
+      ring.style.cssText += 'border:2px solid #0f766e;border-radius:6px;box-shadow:0 0 0 4px #0f766e33;'
+    }
+    Object.assign(ring.style, { left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: r.width + 4 + 'px', height: r.height + 4 + 'px', opacity: '1' })
+    Object.assign(pointer.style, { left: r.left + Math.min(r.width / 2, 160) - 9 + 'px', top: r.top + r.height / 2 - 9 + 'px', opacity: '1' })
+    clearTimeout(hide)
+    hide = setTimeout(() => { ring.style.opacity = '0'; pointer.style.opacity = '0' }, 1500)
+    await sleep(170)
+  }
+
+  // ---------- Actions ----------
+
+  // While Hirelane acts, a click must not open the Windows file dialog. Files go through upload().
+  const nativeClick = HTMLInputElement.prototype.click
+  HTMLInputElement.prototype.click = function () {
+    if (acting && isFile(this)) { if (!this.isConnected) loose.add(this); return }
+    return nativeClick.call(this)
+  }
+  window.addEventListener('click', (e) => {
+    const el = e.composedPath()[0]
+    if (acting && el instanceof Element && isFile(el)) e.preventDefault()
+  }, true)
+
+  const press = (el) => {
+    const r = el.getBoundingClientRect()
+    const at = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1, pointerType: 'mouse', isPrimary: true }))
+    el.dispatchEvent(new MouseEvent('mousedown', { ...at, buttons: 1 }))
+    el.focus?.({ preventScroll: true })
+    el.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }))
+    el.dispatchEvent(new MouseEvent('mouseup', at))
+    if (el.click) el.click()
+    else el.dispatchEvent(new MouseEvent('click', at))
+  }
+
+  const setNative = (el, value) => {
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement : el.tagName === 'SELECT' ? HTMLSelectElement : HTMLInputElement
+    Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, value)
+  }
+  const type = (el, value) => {
+    el.focus({ preventScroll: true })
+    if (el.isContentEditable) {
+      getSelection().selectAllChildren(el)
+      document.execCommand('insertText', false, value)
+      return
+    }
+    setNative(el, value)
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: value }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+
+  const norm = (s) => clean(s).toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim()
+  const pick = (labels, wanted) => {
+    const w = norm(wanted)
+    const all = labels.map(norm)
+    const exact = all.indexOf(w)
+    if (exact >= 0) return exact
+    for (const test of [(l) => l.startsWith(w + ' '), (l) => ` ${l} `.includes(` ${w} `)]) {
+      const hits = all.flatMap((l, i) => (w && test(l) ? [i] : []))
+      if (hits.length === 1) return hits[0]
+    }
+    return -1
+  }
+  const optionsOnPage = () => [...walk(document)].filter((e) => e.getAttribute('role') === 'option' && visible(e))
+
+  const chooseCombo = async (el, value) => {
+    const before = valueOf(el)
+    if (norm(before) === norm(value)) return
+    if (!optionsOnPage().length) press(el)
+    await sleep(150)
+    let options = optionsOnPage()
+    let index = pick(options.map((o) => o.innerText), value)
+    if (index < 0 && isText(el)) {
+      type(el, value)
+      for (let i = 0; i < 12; i++) {
+        await sleep(250)
+        options = optionsOnPage()
+        index = pick(options.map((o) => o.innerText), value)
+        if (index >= 0) break
+      }
+    }
+    if (index < 0) {
+      const seen = options.slice(0, 40).map((o) => clean(o.innerText))
+      throw new Error(seen.length ? `No single match for "${value}". Options shown: ${seen.join(' | ')}` : `No options appeared for "${value}".`)
+    }
+    const option = options[index]
+    option.scrollIntoView({ block: 'nearest' })
+    press(option)
+    await sleep(150)
+  }
+
+  const act = async (n, work) => {
+    const el = get(n)
+    acting++
+    try {
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') throw new Error('That element is disabled.')
+      await show(el)
+      return await work(el)
+    } finally {
+      setTimeout(() => acting--, 800)
+    }
+  }
+
+  const fill = (n, value) => act(n, async (el) => {
+    if (el.type === 'password') throw new Error('Use fill_password for password fields.')
+    if (isFile(el)) throw new Error('Use upload_document for file fields.')
+    if (isCheck(el)) {
+      const want = !/^(false|no|off|unchecked)$/i.test(value)
+      const isRadio = el.type === 'radio' || el.getAttribute('role') === 'radio'
+      if (isRadio && !want) throw new Error('Choose a radio option by filling it with "true".')
+      if (checked(el) !== want) {
+        const label = [...(el.labels || [])].find(visible)
+        if (visible(el) || !label) press(el)
+        else label.click()
+        await sleep(60)
+      }
+      if (checked(el) !== want) throw new Error('The box did not change.')
+      return String(want)
+    }
+    if (el.tagName === 'SELECT') {
+      const index = pick([...el.options].map((o) => o.text), value)
+      if (index < 0) throw new Error(`No option matches "${value}". Options: ${[...el.options].map((o) => clean(o.text)).join(' | ')}`)
+      setNative(el, el.options[index].value)
+      el.selectedIndex = index
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      return valueOf(el)
+    }
+    if (isCombo(el)) { await chooseCombo(el, value); return valueOf(el) || value }
+    if (!isText(el)) throw new Error('That element cannot be filled. Use click.')
+    type(el, value)
+    el.blur()
+    await sleep(40)
+    if (!el.value && !el.isContentEditable) throw new Error('The field rejected the value. Check its format.')
+    return valueOf(el)
+  })
+
+  window.__hirelane = {
+    snapshot, text, fill,
+    describe: (n) => describe(get(n)),
+    click: (n) => act(n, async (el) => { press(el); return labelOf(el) }),
+    point: (n) => act(n, async (el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    }),
+    password: (n, value) => act(n, async (el) => {
+      if (el.type !== 'password') throw new Error('That is not a password field.')
+      type(el, value)
+      el.blur()
+      return 'filled'
+    }),
+    upload: (n, name, base64) => act(n, async (el) => {
+      if (!isFile(el)) throw new Error('That is not a file field.')
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+      const data = new DataTransfer()
+      data.items.add(new File([bytes], name, { type: 'application/pdf' }))
+      el.files = data.files
+      loose.delete(el)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+      return name
+    }),
+    quiet: (ms) => new Promise((resolve) => {
+      let timer = setTimeout(done, ms)
+      const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(done, ms) })
+      const stop = setTimeout(done, 3000)
+      function done() { observer.disconnect(); clearTimeout(timer); clearTimeout(stop); resolve(true) }
+      observer.observe(document.documentElement, { childList: true, subtree: true })
+    })
+  }
+})()
