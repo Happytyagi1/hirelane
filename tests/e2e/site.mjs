@@ -114,11 +114,11 @@ const form = page('Application form', `
 function jobSite(url, own) {
   const ago = (hours) => Math.round(Date.now() / 1000 - hours * 3600)
   if (url.includes('/SimplifyJobs/')) {
-    const job = (title, company, path, hours) => ({
-      active: true, is_visible: true, title, company_name: company, url: `${own}${path}`, locations: ['Toronto, ON, Canada'], date_posted: ago(hours)
+    const job = (title, company, path, hours, place = 'Toronto, ON, Canada') => ({
+      active: true, is_visible: true, title, company_name: company, url: `${own}${path}`, locations: [place], date_posted: ago(hours)
     })
     return [job('Junior Software Developer', 'Northwind Labs', '/jobs/42', 5), job('Software Engineer, New Grad', 'Found Works', '/jobs/closed/found', 1),
-      job('Junior Data Analyst', 'Data Works', '/jobs/closed/data', 2),
+      job('Junior Data Analyst', 'Data Works', '/jobs/closed/data', 2, 'Ottawa, ON, Canada'),
       job('Junior Web Developer', 'Old Post', '/jobs/closed/old', 24 * 30), job('Senior Software Engineer', 'Too Senior', '/jobs/closed/senior', 1)]
   }
   if (url.startsWith('https://api.lever.co/v0/postings/seenelsewhere?')) {

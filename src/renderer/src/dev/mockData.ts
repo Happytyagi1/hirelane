@@ -135,7 +135,7 @@ export function profile(): Profile {
 
 const found = (title: string, company: string, location: string, hours: number, score: number, extra: Partial<FoundJob> = {}): FoundJob => ({
   url: `https://jobs.example/${company}/${title}`.replaceAll(' ', '-'), title, company, location, postedAt: ago(hours), source: 'Company careers page', direct: true,
-  score, field: 'software', level: 'entry', skills: ['Python', 'React', 'SQL', 'Docker'], canada: true, province: 'Ontario', applicationId: null, ...extra
+  score, field: 'software', level: 'entry', skills: ['Python', 'React', 'SQL', 'Docker'], canada: true, province: 'Ontario', cities: [location.split(',')[0]!], remote: false, applicationId: null, ...extra
 })
 
 export const foundJobs: FoundJob[] = [
@@ -144,5 +144,5 @@ export const foundJobs: FoundJob[] = [
   found('Web developer', 'Maple Insurance Brokers', 'Oakville, ON', 20, 61, { source: 'Indeed, through Job Bank', direct: false, level: 'unstated', skills: ['JavaScript'] }),
   found('Data analyst', 'Harbour Credit Union', 'Vancouver, BC', 60, 48, { source: 'Zapply', field: 'data', level: 'unstated', skills: [], province: 'British Columbia' }),
   found('Software developer intern', 'Lumen Robotics', 'Ottawa, ON', 100, 70, { level: 'intern' }),
-  found('Software engineer I', 'Tidewater Pay', 'Austin, TX', 200, 66, { source: 'Simplify', canada: false, province: null })
+  found('Software engineer I', 'Tidewater Pay', 'Austin, TX', 200, 66, { source: 'Simplify', canada: false, province: null, cities: [] })
 ]

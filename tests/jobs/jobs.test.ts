@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { onCompanySite } from '../../src/main/jobs/boards'
 import { Fetcher } from '../../src/main/jobs/fetcher'
 import { JobFinder, mergeJobs } from '../../src/main/jobs/finder'
-import { boardNames, inCanada, judge, fieldOf, levelOf, provinceOf, titleLikeness, yearsAsked, type RawJob } from '../../src/main/jobs/match'
+import { boardNames, citiesOf, inCanada, judge, fieldOf, levelOf, provinceOf, titleLikeness, yearsAsked, type RawJob } from '../../src/main/jobs/match'
 import { isRepost, parseJobBank, parseJobBankPosting, parseUoft, parseZapply } from '../../src/main/jobs/sources'
 import { Logs } from '../../src/main/logs'
 import { Store } from '../../src/main/store'
@@ -53,6 +53,10 @@ describe('which jobs count', () => {
     for (const place of ['Toronto, ON', 'Remote (Canada)', 'Montréal', 'Austin, TX; Waterloo, ON', 'Vancouver, BC, Canada']) expect(inCanada(place)).toBe(true)
     for (const place of ['Vancouver, WA', 'London, UK', 'Remote in USA', 'Waterloo, IA', 'San Francisco, CA']) expect(inCanada(place)).toBe(false)
     expect(provinceOf('Guelph, ON')).toBe('Ontario')
+    expect(citiesOf('Toronto, ON; London, UK; Montréal, QC')).toEqual(['Toronto', 'Montreal'])
+    expect(citiesOf('Richmond Hill, ON')).toEqual(['Richmond Hill'])
+    expect(citiesOf('North York, ON')).toEqual(['Toronto'])
+    expect(judge(raw({ location: 'Remote in Canada' }), profile, NOW)).toMatchObject({ remote: true, cities: [] })
   })
 })
 

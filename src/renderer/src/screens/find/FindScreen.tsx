@@ -30,21 +30,41 @@ const within = (job: FoundJob, hours: Age) =>
   hours === null || (!!job.postedAt && Date.now() - Date.parse(job.postedAt) <= hours * 3_600_000)
 const openSite = (url: string) => void attempt(() => window.hirelane.openExternal(url))
 
-// Kept while the app is open, so coming back to this screen changes nothing.
-let remembered = { field: 'all' as Field, age: '72', place: 'canada', level: 'entry', sort: 'match', query: '' }
+const DEFAULTS = { field: 'all' as Field, age: '72', place: 'canada', level: 'entry', sort: 'match', query: '' }
+const STORED = 'find-filters'
+const unique = (names: string[]) => [...new Set(names)].sort()
+
+/** The choices stay for next time. The search words do not. */
+function storedFilters(): typeof DEFAULTS {
+  try {
+    const stored = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORED) ?? '{}'), query: '' }
+    return AGES.some((a) => a.value === stored.age) ? stored : DEFAULTS
+  } catch {
+    return DEFAULTS
+  }
+}
+
+/** `place` is canada, remote, any, "province:Ontario" or "city:Toronto". */
+function isIn(job: FoundJob, place: string): boolean {
+  const [kind, name = ''] = place.split(':')
+  if (kind === 'city') return job.cities.includes(name)
+  if (kind === 'province') return job.province === name
+  return place === 'any' || (job.canada && (place !== 'remote' || job.remote))
+}
 
 export function FindScreen() {
   const { settings } = useAppData()
   const { go, openApplication } = useNav()
   const [search, setSearch] = useState<JobSearch | null>(null)
   const [loading, setLoading] = useState(true)
-  const [filters, setFilters] = useState(remembered)
+  const [filters, setFilters] = useState(storedFilters)
   const [limit, setLimit] = useState(PAGE)
   const [applying, setApplying] = useState('')
 
   const set = (patch: Partial<typeof filters>) => {
-    remembered = { ...filters, ...patch }
-    setFilters(remembered)
+    const next = { ...filters, ...patch }
+    setFilters(next)
+    localStorage.setItem(STORED, JSON.stringify(next))
     setLimit(PAGE)
   }
 
@@ -57,11 +77,13 @@ export function FindScreen() {
   useEffect(() => { void load(false) }, [])
 
   const jobs = search?.jobs ?? []
-  const region = filters.place !== 'any' && filters.place !== 'canada' ? filters.place : null
-  const provinces = [...new Set([...jobs.flatMap((j) => j.province ?? []), ...(region ? [region] : [])])].sort()
+  const [placeKind, region] = filters.place.split(':')
+  // The chosen place stays in the list even when nothing is there today.
+  const provinces = unique([...jobs.flatMap((j) => j.province ?? []), ...(placeKind === 'province' && region ? [region] : [])])
+  const cities = unique([...jobs.flatMap((j) => j.cities), ...(placeKind === 'city' && region ? [region] : [])])
   const suitable = jobs.filter((j) =>
     (filters.field === 'all' || j.field === filters.field) &&
-    (filters.place === 'any' || (region ? j.province === region : j.canada)) &&
+    isIn(j, filters.place) &&
     (filters.level === 'all' || (filters.level === 'intern') === (j.level === 'intern')) &&
     matches(filters.query, j.title, j.company, j.location, j.skills.join(' ')))
   const age = AGES.find((a) => a.value === filters.age)!.hours
@@ -116,10 +138,12 @@ export function FindScreen() {
             <option value="data">Data and AI</option>
             <option value="tech">IT and other tech</option>
           </select>
-          <select className="select" aria-label="Place" value={filters.place} onChange={(e) => set({ place: e.target.value })}>
-            <option value="canada">Canada</option>
-            {provinces.map((p) => <option key={p}>{p}</option>)}
-            <option value="any">Anywhere</option>
+          <select className="select" aria-label="Location" value={filters.place} onChange={(e) => set({ place: e.target.value })}>
+            <option value="canada">All of Canada</option>
+            <option value="remote">Remote in Canada</option>
+            <option value="any">Any country</option>
+            {cities.length > 0 && <optgroup label="City">{cities.map((c) => <option key={c} value={`city:${c}`}>{c}</option>)}</optgroup>}
+            {provinces.length > 0 && <optgroup label="Province">{provinces.map((p) => <option key={p} value={`province:${p}`}>{p}</option>)}</optgroup>}
           </select>
           <select className="select" aria-label="Level" value={filters.level} onChange={(e) => set({ level: e.target.value })}>
             <option value="entry">Entry level</option>
@@ -156,7 +180,7 @@ export function FindScreen() {
         )}
         {rows.length === 0 && search && !loading && (
           <Empty title="No jobs match">
-            <p>Try a longer time or a wider place.</p>
+            <p>Try a longer time or a wider location.</p>
             <button className="btn" onClick={() => set({ age: 'any', query: '', place: 'canada', field: 'all' })}>Show any time in Canada</button>
           </Empty>
         )}
@@ -166,7 +190,7 @@ export function FindScreen() {
             <h3>Search other sites</h3>
             <p className="hint">These don’t allow apps to search them, so they open in your browser.</p>
             <div className="site-links">
-              {siteSearches(age, region ? `${region}, Canada` : 'Canada', filters.field).map((site) => (
+              {siteSearches(age, region ? `${region}, Canada` : 'Canada', filters.field, filters.place === 'remote').map((site) => (
                 <button key={site.name} className="btn" onClick={() => openSite(site.url)}>{site.name}</button>
               ))}
             </div>

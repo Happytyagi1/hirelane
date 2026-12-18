@@ -87,6 +87,23 @@ export function inCanada(location: string): boolean {
 /** Some sources only give a word or two, such as "New grad". */
 export const isDescribed = (job: RawJob): boolean => job.text.length >= 40
 
+const CITIES = ['Toronto', 'Ottawa', 'Waterloo', 'Kitchener', 'Cambridge', 'Guelph', 'Mississauga', 'Markham', 'Brampton', 'Oakville', 'Burlington', 'Hamilton', 'Vaughan',
+  'Richmond Hill', 'London', 'Windsor', 'Kingston', 'Montreal', 'Laval', 'Gatineau', 'Quebec City', 'Vancouver', 'Burnaby', 'Richmond', 'Surrey', 'Victoria', 'Kelowna',
+  'Calgary', 'Edmonton', 'Winnipeg', 'Regina', 'Saskatoon', 'Halifax', 'Fredericton', 'Moncton']
+/** Districts and other spellings people search under the main name. */
+const SAME_CITY: [RegExp, string][] = [
+  [/Scarborough|Etobicoke|North York/i, 'Toronto'], [/Kanata|Nepean/i, 'Ottawa'], [/Montréal/i, 'Montreal'], [/Ville de Québec|Québec, QC/i, 'Quebec City']
+]
+
+/** The Canadian cities a job names. */
+export function citiesOf(location: string): string[] {
+  const places = location.split(/[;|/]|\bor\b/).filter((place) => !ELSEWHERE.test(place)).join('; ')
+  return [...new Set([
+    ...CITIES.filter((city) => new RegExp(`\\b${city}\\b${city === 'Richmond' ? '(?! Hill)' : ''}`, 'i').test(places)),
+    ...SAME_CITY.filter(([pattern]) => pattern.test(places)).map(([, city]) => city)
+  ])]
+}
+
 export interface Verdict {
   score: number
   field: JobField
@@ -94,6 +111,8 @@ export interface Verdict {
   skills: string[]
   canada: boolean
   province: string | null
+  cities: string[]
+  remote: boolean
 }
 
 /** Scores a job against the profile, from 0 to 100. Null when it is not an early-career software, data or related job. */
@@ -115,7 +134,10 @@ export function judge(job: RawJob, profile: Profile, now = Date.now()): Verdict 
   score += canada ? (province && province === provinceOf(profile.location) ? 10 : 7) : 0
   const days = job.postedAt ? (now - Date.parse(job.postedAt)) / 86_400_000 : 99
   score += days <= 1 ? 5 : days <= 3 ? 4 : days <= 7 ? 2 : 0
-  return { score, field, level, skills, canada, province }
+  return {
+    score, field, level, skills, canada, province,
+    cities: canada ? citiesOf(job.location) : [], remote: /\bremote\b|t[ée]l[ée]travail|work from home/i.test(`${job.title} ${job.location}`)
+  }
 }
 
 const simple = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim()

@@ -216,6 +216,8 @@ export interface FoundJob {
   skills: string[]
   canada: boolean
   province: string | null
+  cities: string[]
+  remote: boolean
   /** The application already made or waiting for this job. */
   applicationId: string | null
 }
