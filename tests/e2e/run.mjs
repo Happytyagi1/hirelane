@@ -2,7 +2,7 @@
 // employer's server actually receives. Screenshots go to tests/e2e/output.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import electron from 'electron'
@@ -184,6 +184,16 @@ try {
   await api('pauseRun')
   await api('stopRun')
   await until('the next job after stopping a paused one', async () => (await byPath('/closed/4')).status === 'failed')
+
+  const logs = join(dataDir, 'logs')
+  const names = readdirSync(logs).sort()
+  const full = readFileSync(join(logs, names.find((n) => n.endsWith('localhost.log'))), 'utf8')
+  writeFileSync(join(output, 'example.log'), full)
+  for (const what of ['What Claude understood about the job', 'Resume for this job', 'Action: click', 'wanted: Toronto', 'reason: Only the candidate',
+    'Cover letter', 'SUBMIT. Answers given', 'Left blank on this page', 'always applies with a resume', 'End of run']) assert.ok(full.includes(what), `the log has "${what}"`)
+  assert.ok(!full.includes('test-key') && !full.includes('wanted: 123'), 'the log has no key or private number')
+  assert.ok(names.some((n) => n.endsWith('before submit.jpg')) && names.some((n) => n.endsWith('after submit.jpg')), `pictures are saved: ${names}`)
+  assert.ok(names.some((n) => n.startsWith('app ')))
 
   const steps = await api('listActivity', id)
   const began = Date.parse(steps[0].at)

@@ -11,6 +11,7 @@ import type { EmailSync } from './email-sync'
 import type { Engine } from './engine'
 import type { ProfileStore } from './profile'
 import { decrypt, type SettingsStore } from './settings'
+import type { Logs } from './logs'
 import type { Store } from './store'
 
 interface Deps {
@@ -23,6 +24,7 @@ interface Deps {
   email: EmailSync
   documentsDir: string
   pushApplications(): void
+  logs: Logs
 }
 
 /** LinkedIn needs a sign-in and does not allow automated tools, so its jobs are applied to on the company's site. */
@@ -45,7 +47,7 @@ export function extractLinks(text: string): { links: string[]; invalid: string[]
 }
 
 export function registerApi(deps: Deps): void {
-  const { window, store, settings, profile, engine, browser, email, documentsDir, pushApplications } = deps
+  const { window, store, settings, profile, engine, browser, email, logs, documentsDir, pushApplications } = deps
 
   const documentPath = (id: string, kind: 'resume' | 'cover'): string => {
     const item = store.application(id)
@@ -72,6 +74,7 @@ export function registerApi(deps: Deps): void {
         else if (existing) result.skipped.push({ url, reason: 'Already tracked', existingId: existing.id })
         else result.added.push(store.addApplication(url))
       }
+      logs.app.write('Links added', { added: result.added.map((a) => a.url), skipped: result.skipped })
       pushApplications()
       if (result.added.length) engine.start()
       return result
@@ -162,7 +165,8 @@ export function registerApi(deps: Deps): void {
     openExternal: async (url) => {
       if (!/^https?:\/\//i.test(url)) throw new Error('Only web links can be opened.')
       await shell.openExternal(url)
-    }
+    },
+    openLogs: async () => open(logs.dir)
   }
 
   for (const name of API_METHODS) {
@@ -172,6 +176,7 @@ export function registerApi(deps: Deps): void {
       try {
         return { ok: await (api[name] as (...a: unknown[]) => Promise<unknown>)(...args) }
       } catch (err) {
+        logs.app.write(`Request failed: ${name}`, err instanceof Error ? err.message : String(err))
         return { error: err instanceof Error ? err.message : String(err) }
       }
     })

@@ -97,6 +97,20 @@
     }
     return nearbyQuestion(el)
   }
+  // For pages that put the question in plain text above the field, unconnected to it.
+  const textBefore = (el) => {
+    let node = el
+    for (let i = 0; node && i < 4 && node.tagName !== 'FORM' && node !== document.body; i++, node = node.parentElement) {
+      const before = node.previousElementSibling
+      if (!before) continue
+      const text = clean(before.innerText)
+      if (before.matches('input, select, textarea, button') || before.querySelector('input, select, textarea, button')) return ''
+      if (text) return text.length <= 160 ? text : ''
+    }
+    return ''
+  }
+  // Such as "506-234-5678" or "you@mail.com": an example of an answer, not the question.
+  const isExample = (text) => /\d{2}|@|https?:/.test(text) || !/\p{L}{2}/u.test(text)
   const labelOf = (el) => {
     const own = ownLabel(el)
     if (own) return own
@@ -105,7 +119,12 @@
       return clean(el.innerText) || clean(el.title) || clean(el.querySelector('img')?.alt)
     }
     if (el.tagName === 'INPUT' && ['submit', 'button'].includes(el.type)) return clean(el.value)
-    return nearbyQuestion(el) || clean(el.placeholder) || clean(el.title) || clean(el.name)
+    const near = nearbyQuestion(el)
+    if (near) return near
+    const example = clean(el.placeholder)
+    if (example && !isExample(example)) return example
+    const best = textBefore(el) || clean(el.title) || clean(el.name)
+    return best ? `${best}${example ? ` (e.g. ${example})` : ''}` : example
   }
 
   const required = (el) =>

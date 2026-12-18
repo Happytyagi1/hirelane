@@ -1,7 +1,7 @@
 {
   "name": "hirelane",
   "productName": "Hirelane",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Paste a job link. Hirelane tailors your resume, fills the form in a live browser and tracks every reply.",
   "author": "Happy Tyagi",
   "license": "MIT",

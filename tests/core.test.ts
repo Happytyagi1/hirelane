@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({}))
@@ -7,6 +10,7 @@ import {
 } from '../src/main/agent/format'
 import { Store, urlKey } from '../src/main/store'
 import { extractLinks, isLinkedIn } from '../src/main/ipc'
+import { Logs } from '../src/main/logs'
 import { profile } from './documents/fixture'
 
 describe('questions only the candidate can answer', () => {
@@ -83,6 +87,32 @@ it('finds follow-up questions that appear while filling', () => {
 it('recognizes buttons that leave a form page', () => {
   for (const l of ['Next', 'Save and Continue', 'Review', 'Continue']) expect(movesOn(l)).toBe(true)
   for (const l of ['Back', 'Save', 'Add another', 'Preview resume']) expect(movesOn(l)).toBe(false)
+})
+
+it('writes a log per run, hides secrets and deletes old files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hirelane-logs-'))
+  try {
+    for (const name of ['old.log', 'notes.txt']) {
+      writeFileSync(join(dir, name), 'x')
+      utimesSync(join(dir, name), new Date(0), new Date(0))
+    }
+    const file = new Logs(dir).run('https://www.jobs.test/1')
+    file.hide('s3cret-value')
+    file.write('Action', { password: 's3cret-value', city: 'Toronto' })
+    const names = readdirSync(dir)
+    expect(names).toContain('notes.txt')
+    expect(names).not.toContain('old.log')
+    const text = readFileSync(join(dir, names.find((n) => n.endsWith('jobs.test.log'))!), 'utf8')
+    expect(text).toContain('Toronto')
+    expect(text).toContain('(hidden)')
+    expect(text).not.toContain('s3cret-value')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('never shows a private number the candidate typed', () => {
+  expect(formatSnapshot([{ ref: 'f0e1', kind: 'text', label: 'Social insurance number', value: '046 454 286' }], 'https://x.test/')).not.toContain('046')
 })
 
 it('recognizes LinkedIn links', () => {

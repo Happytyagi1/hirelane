@@ -42,6 +42,7 @@ const form = page('Application form', `
   <div id="follow"></div>
   <label id="level-label">Highest degree completed or pursuing</label>
   <div id="level" role="combobox" tabindex="0" aria-labelledby="level-label" aria-haspopup="listbox">Select one</div><div id="levels" class="options"></div>
+  <div><p>Mobile number</p><div><input id="mobile" type="text" placeholder="506-234-5678"></div></div>
   <label for="pay">Desired Pay</label><input id="pay" type="text">
   <label for="sin">Social insurance number</label><input id="sin" type="text">
   <label for="why">Why do you want this role? *</label><textarea id="why"></textarea>

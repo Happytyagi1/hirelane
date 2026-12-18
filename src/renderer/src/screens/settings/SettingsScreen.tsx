@@ -4,6 +4,7 @@ import { attempt } from '../../lib/toast'
 import { AppearanceSettings, ApplyingSettings } from './GeneralSettings'
 import { ClaudeSettings } from './ClaudeSettings'
 import { EmailSettings } from './EmailSettings'
+import { LogSettings } from './LogSettings'
 import { SiteAccounts } from './SiteAccounts'
 
 export type SaveSettings = (patch: SettingsPatch) => Promise<boolean>
@@ -26,6 +27,7 @@ export function SettingsScreen() {
         <EmailSettings settings={settings} save={save} />
         <SiteAccounts />
         <AppearanceSettings settings={settings} save={save} />
+        <LogSettings />
       </div>
     </div>
   )

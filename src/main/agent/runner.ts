@@ -8,6 +8,7 @@ import type {
 import type { BrowserController } from '../browser/controller'
 import { costOf, createClaude } from '../claude'
 import { analyzePosting, coverLetterToPdf, resumeToPdf, tailorResume, writeCoverLetter } from '../documents'
+import type { LogFile } from '../logs'
 import type { Store } from '../store'
 import {
   betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, skipsResume
@@ -31,7 +32,10 @@ export interface RunContext {
   /** Resolves at once, or when the user resumes; rejects when stopped. */
   gate(): Promise<void>
   ask(request: NewRequest): Promise<InputResponse>
+  /** The short list on screen. */
   log(kind: ActivityKind, text: string): void
+  /** The full record of this run. */
+  file: LogFile
   addCost(usd: number): void
   changed(): void
   emailCode(hint: string, since: Date): Promise<string | null>
@@ -79,9 +83,11 @@ export class ApplicationRun {
     ctx.log('navigate', `Opening ${new URL(app.url).host}`)
     await ctx.browser.goto(app.url)
     const pageText = await this.readPosting()
+    ctx.file.write('Job page', pageText)
 
     ctx.log('info', 'Reading the job posting')
     this.posting = await analyzePosting(claude, pageText, app.url)
+    ctx.file.write('What Claude understood about the job', this.posting)
     const { company, title, location } = this.posting
     ctx.store.updateApplication(app.id, { company, title, location })
     ctx.changed()
@@ -93,15 +99,19 @@ export class ApplicationRun {
     await resumeToPdf(tailored.resume, resumePath)
     ctx.store.updateApplication(app.id, { resumePath, addedSkills: tailored.addedSkills, changes: tailored.changes })
     ctx.changed()
+    ctx.file.write('Resume for this job', { file: resumePath, addedSkills: tailored.addedSkills, changes: tailored.changes, resume: tailored.resume })
     ctx.log('success', 'Resume ready')
     await ctx.gate()
 
     const answers = ctx.store.answers()
     for (const a of answers) this.answerIds.add(a.id)
-    return this.loop(firstMessage({
+    ctx.file.write('Saved answers Claude can use', answers.map((a) => `[${a.id}] ${a.question} => ${a.answer}`).join('\n') || 'None')
+    const opening = firstMessage({
       profile: ctx.profile, resume: tailored.resume, posting: this.posting, answers, url: app.url,
       page: await this.look(), submitClicked: ctx.store.submitWasClicked(app.id)
-    }))
+    })
+    ctx.file.write('First page Claude saw', opening.slice(opening.indexOf('The browser is open')))
+    return this.loop(opening)
   }
 
   /** Many job sites draw the posting with JavaScript after loading. */
@@ -142,8 +152,12 @@ export class ApplicationRun {
       await ctx.gate()
       const message = await this.think(messages)
       messages.push({ role: 'assistant', content: message.content })
+      const { usage } = message
+      ctx.file.write(`Claude, step ${step + 1}`, `${message.stop_reason}; tokens in ${usage.input_tokens}, cached ${usage.cache_read_input_tokens ?? 0}, out ${usage.output_tokens}`)
 
       for (const block of message.content) {
+        if (block.type === 'text' && block.text.trim()) ctx.file.write('Claude says', block.text.trim())
+        if (block.type === 'thinking' && block.thinking.trim()) ctx.file.write('Claude notes', block.thinking.trim())
         if (block.type === 'thinking' && block.thinking.trim()) ctx.log('info', short(block.thinking.trim(), 220))
       }
       if (message.stop_reason === 'refusal') throw new Error('Claude declined to continue with this page.')
@@ -159,11 +173,15 @@ export class ApplicationRun {
       idle = 0
 
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
-      const fail = (id: string, content: string) =>
+      const fail = (id: string, content: string) => {
+        ctx.file.write('  refused or failed', content)
         results.push({ type: 'tool_result', tool_use_id: id, is_error: true, content })
+      }
       for (const call of calls) {
         await ctx.gate()
         const parsed = TOOLS[call.name as ToolName]?.input.safeParse(call.input)
+        // fill_form is written field by field below, with labels instead of refs.
+        ctx.file.write(`Action: ${call.name}`, call.name === 'fill_form' ? '' : call.input)
         if (!parsed?.success) {
           fail(call.id, `Invalid input: ${parsed?.error.message ?? 'unknown tool'}`)
           continue
@@ -175,6 +193,7 @@ export class ApplicationRun {
             fail(call.id, done)
           } else {
             const content = await this.execute(call.name as ToolName, parsed.data)
+            if (call.name !== 'fill_form') ctx.file.write('  result', typeof content === 'string' ? content : '(picture)')
             results.push({ type: 'tool_result', tool_use_id: call.id, content })
           }
         } catch (err) {
@@ -258,6 +277,7 @@ export class ApplicationRun {
       case 'get_email_code': {
         ctx.log('info', 'Waiting for the code in your email')
         const code = await ctx.emailCode(`${new URL(browser.state().url).host} ${this.posting.company}`, this.startedAt)
+        ctx.file.hide(code)
         return code ? `Code: ${code}` : 'No code arrived. Use handoff so the candidate can enter it.'
       }
       case 'ask_user':
@@ -293,13 +313,17 @@ export class ApplicationRun {
   }
 
   private async fillForm({ fields }: ToolInput<'fill_form'>): Promise<string> {
-    const { browser, log, gate } = this.ctx
+    const { browser, log, gate, file } = this.ctx
     const report: string[] = []
     const before = await browser.items()
     for (const field of fields) {
       await gate()
+      let what = field.ref
+      let wanted = field.value
       try {
         const item = await browser.describe(field.ref)
+        what = `${item.group && item.group !== item.label ? `${item.group} > ` : ''}${item.label || '(no label)'} [${item.kind}${item.required ? ', required' : ''}]`
+        if (isForbiddenField(what)) wanted = '(private)'
         const isOption = item.kind === 'radio' || item.kind === 'checkbox'
         const question = short((isOption && item.group) || item.label || item.group || 'Unlabelled field', 120)
         const isChoice = isOption || item.kind === 'combobox' || item.kind === 'select'
@@ -322,17 +346,21 @@ export class ApplicationRun {
         else this.filled.delete(question)
         log('fill', `${short(question, 60)}: ${short(value || 'cleared', 60)}`)
         report.push(`${field.ref}: ok, now "${now}"`)
+        file.write(`  field ${what}`, `wanted: ${wanted}\nnow:    ${now}${field.answer_id ? `\nfrom your answer ${field.answer_id}` : ''}`)
       } catch (err) {
         report.push(`${field.ref}: FAILED. ${messageOf(err)}`)
+        file.write(`  field ${what}: FAILED`, `wanted: ${wanted}\nreason: ${messageOf(err)}`)
       }
     }
     await browser.settle(250)
     const after = await browser.items()
     const problems = after.filter((i) => i.error || i.kind === 'message')
     if (problems.length) {
+      file.write('  messages on the page', problems.map((p) => `${p.label}${p.error ? `: ${p.error}` : ''}`).join('\n'))
       report.push('On the page now:', ...problems.map((p) => `${p.ref ?? '!'} ${p.label}${p.error ? `: ${p.error}` : ''}`))
     }
     const appeared = newFields(before, after)
+    if (appeared.length) file.write('  new fields appeared', appeared.map((i) => `${i.group ? `${i.group} > ` : ''}${i.label}`).join('\n'))
     if (appeared.length) report.push('New fields appeared. Fill them too:', formatSnapshot(appeared, browser.state().url))
     return report.join('\n')
   }
@@ -369,11 +397,18 @@ export class ApplicationRun {
         summary: [...this.filled].map(([label, value]) => ({ label, value }))
       })
     }
-    if (submits) store.markSubmitClicked(this.app.id)
+    if (submits) {
+      this.ctx.file.write('SUBMIT. Answers given', [...this.filled].map(([q, a]) => `${q}: ${a}`).join('\n'))
+      this.ctx.file.write('Left blank on this page', blankFields(await browser.items()).join('\n') || 'Nothing important')
+      await this.picture('before submit')
+      store.markSubmitClicked(this.app.id)
+    }
+    this.ctx.file.write(`  pressing ${item.group && item.group !== item.label ? `${item.group} > ` : ''}${item.label || '(no label)'} [${item.kind}]`)
     log('click', short(item.label || 'button', 60))
     await browser.click(ref, real_mouse)
     if (!submits) return this.look()
     await browser.settle(900)
+    await this.picture('after submit')
     return `${await this.look()}\n<page_text>\n${(await browser.text()).slice(0, 5000)}\n</page_text>`
   }
 
@@ -422,7 +457,17 @@ export class ApplicationRun {
     await coverLetterToPdf(letter, coverLetterPath)
     ctx.store.updateApplication(this.app.id, { coverLetterPath })
     ctx.changed()
+    ctx.file.write('Cover letter', letter.paragraphs.join('\n\n'))
     return (this.coverLetter = letter)
+  }
+
+  private async picture(name: string): Promise<void> {
+    try {
+      const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('it took too long')), 3000))
+      this.ctx.file.picture(name, await Promise.race([this.ctx.browser.screenshot(), late]))
+    } catch (err) {
+      this.ctx.file.write(`No picture ${name}`, messageOf(err))
+    }
   }
 
   private async fillPassword({ refs, username }: ToolInput<'fill_password'>): Promise<string> {
@@ -432,6 +477,7 @@ export class ApplicationRun {
     const saved = store.loginSecret(host)
     // The prefix satisfies the usual upper/lower/digit/symbol rules.
     const password = saved ? decrypt(saved) : `Hl7!${randomBytes(12).toString('base64url')}`
+    this.ctx.file.hide(password)
     if (!saved) store.saveLogin(host, username, encrypt(password))
     for (const ref of refs) await browser.fillPassword(ref, password)
     log('fill', saved ? `Saved password for ${host}` : `New password for ${host}, kept in Settings`)

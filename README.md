@@ -52,6 +52,8 @@ Everything is stored on your computer in `%APPDATA%\Hirelane`. The API key, the 
 - To the employer's site: the application.
 - To Claude: your profile and saved answers, the job page, and emails that look like replies to an application. Other emails are not sent.
 
+Each run also writes a detailed log, with pictures before and after submitting, to `%APPDATA%\Hirelane\logs` (**Settings, Logs**). Logs contain your answers, so read one before you share it. Passwords, the API key and emailed codes are left out, and logs older than 90 days are deleted.
+
 ## How it works
 
 ```
@@ -61,6 +63,7 @@ src/main/engine.ts   queue, pause, stop, questions
 src/main/documents   tailoring, fact checks, PDF output
 src/main/email       IMAP reader, classification, status updates
 src/main/store.ts    SQLite storage
+src/main/logs.ts     detailed log files
 src/renderer         React interface
 src/shared           types and the API between the two sides
 ```

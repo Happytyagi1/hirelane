@@ -28,7 +28,7 @@ const APPLY = [
   (t) => {
     Object.assign(form, {
       name: find(t, /"Full name/), email: find(t, /"Email/), country: find(t, /combobox "Country/), sin: find(t, /insurance number/),
-      school: find(t, /combobox "School/), degree: find(t, /combobox "Degree/), city: find(t, /"City/), pay: find(t, /"Desired Pay/), grad: find(t, /"Did you graduate/), level: find(t, /combobox "Highest degree/),
+      school: find(t, /combobox "School/), degree: find(t, /combobox "Degree/), city: find(t, /"City/), pay: find(t, /"Desired Pay/), mobile: find(t, /"Mobile number \(e\.g\. 506/), grad: find(t, /"Did you graduate/), level: find(t, /combobox "Highest degree/),
       yes: find(t, /radio "Yes"/), sponsorNo: find(t, /button "No"/), why: find(t, /textarea "Why/), news: find(t, /checkbox "Send me/),
       resume: find(t, /file "Resume/), cover: find(t, /file "Cover letter/), attach: find(t, /button "Attach resume/), send: find(t, /button "Submit/)
     })

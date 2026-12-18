@@ -19,7 +19,9 @@ export function formatSnapshot(items: PageItem[], url: string): string {
       item.error && `error: ${item.error}`
     ].filter(Boolean)
     let line = `[${item.ref}] ${item.kind} "${item.label}"`
-    if (item.value && item.value !== item.label) line += ` = "${item.value}"`
+    // A private number the candidate typed is nobody else's business.
+    const value = item.value && isForbiddenField(`${item.group ?? ''} ${item.label}`) ? '(private)' : item.value
+    if (value && value !== item.label) line += ` = "${value}"`
     if (flags.length) line += ` (${flags.join(', ')})`
     if (item.options) {
       line += ` options: ${item.options.slice(0, 40).join(' | ')}`

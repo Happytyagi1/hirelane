@@ -6,6 +6,7 @@ import { BrowserController } from './browser/controller'
 import { EmailSync } from './email-sync'
 import { Engine } from './engine'
 import { registerApi } from './ipc'
+import { Logs } from './logs'
 import { ProfileStore } from './profile'
 import { SettingsStore } from './settings'
 import { Store } from './store'
@@ -56,6 +57,10 @@ async function start(): Promise<void> {
   const documentsDir = join(userData, 'documents')
   mkdirSync(documentsDir, { recursive: true })
 
+  const logs = new Logs(join(userData, 'logs'))
+  logs.app.write(`Hirelane ${app.getVersion()} started`)
+  process.on('uncaughtExceptionMonitor', (err) => logs.app.write('Crash', err.stack ?? String(err)))
+
   const settings = new SettingsStore(() => store)
   const store: Store = new Store(join(userData, 'hirelane.sqlite'), () => settings.get().noResponseDays)
   settings.load()
@@ -71,14 +76,15 @@ async function start(): Promise<void> {
   const pushApplications = () => emit('applications', store.applications())
   const email = new EmailSync(store, settings, {
     onState: (state) => emit('email', state),
-    onUpdates: () => { emit('updates', store.updates()); pushApplications() }
+    onUpdates: () => { emit('updates', store.updates()); pushApplications() },
+    onChecked: (result) => logs.app.write(result.ok ? 'Email checked' : 'Email check failed', `${result.newUpdates} new. ${result.message}`)
   })
   const browser = new BrowserController(window, (state) => {
     engine.browserState = state
     engine.push()
   })
   const engine: Engine = new Engine({
-    store, settings, documentsDir,
+    store, settings, documentsDir, logs, version: app.getVersion(),
     browser: () => browser,
     profile: () => profile.get(),
     emailConfig: () => email.config(),
@@ -88,7 +94,7 @@ async function start(): Promise<void> {
     onAttention: attention
   })
 
-  registerApi({ window, store, settings, profile, engine, browser, email, documentsDir, pushApplications })
+  registerApi({ window, store, settings, profile, engine, browser, email, logs, documentsDir, pushApplications })
 
   app.on('before-quit', () => {
     engine.shutdown()

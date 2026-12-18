@@ -7,6 +7,7 @@ import { ApplicationRun } from './agent/runner'
 import type { BrowserController } from './browser/controller'
 import { explainClaudeError } from './claude'
 import { findVerificationCode, type EmailConfig } from './email'
+import type { Logs } from './logs'
 import { decrypt, encrypt, type SettingsStore } from './settings'
 import type { Store } from './store'
 
@@ -21,6 +22,8 @@ export interface EngineDeps {
   profile(): Profile
   emailConfig(): EmailConfig | null
   documentsDir: string
+  logs: Logs
+  version: string
   onRun(state: RunState): void
   onActivity(entry: ActivityEntry): void
   onApplications(): void
@@ -121,7 +124,15 @@ export class Engine {
     const { store, settings } = deps
     const abort = (this.abort = new AbortController())
     this.cost = 0
+    const job = store.application(id)!
+    const file = deps.logs.run(job.url)
+    const startedAt = Date.now()
+    const { model, reviewBeforeSubmit } = settings.get()
+    file.write(`Hirelane ${deps.version}`, {
+      job: job.url, model, reviewBeforeSubmit, submitPressedInEarlierRun: store.submitWasClicked(id)
+    })
     const log = (kind: ActivityKind, text: string) => {
+      file.write(`* ${kind}: ${text}`)
       if (!this.closing) deps.onActivity(store.addActivity(id, kind, text))
     }
     store.updateApplication(id, { status: 'running', statusNote: 'Applying now' })
@@ -129,6 +140,7 @@ export class Engine {
     this.push()
 
     const apiKey = settings.secret('apiKey')
+    file.hide(apiKey)
     try {
       if (!apiKey) throw new Error('Add your Claude API key in Settings, then retry.')
       const run = new ApplicationRun(store.application(id)!, {
@@ -139,11 +151,12 @@ export class Engine {
         documentsDir: deps.documentsDir,
         signal: abort.signal,
         changed: deps.onApplications,
-        store, log, encrypt, decrypt,
+        store, log, file, encrypt, decrypt,
         gate: () => this.gate(abort.signal),
         ask: (request) => this.ask(id, { ...request, id: randomUUID(), applicationId: id } as InputRequest, abort.signal),
         addCost: (usd) => {
           this.cost += usd
+          file.write(`Claude cost $${usd.toFixed(4)}, $${this.cost.toFixed(4)} so far`)
           this.push()
         },
         emailCode: async (hint, since) => {
@@ -164,11 +177,18 @@ export class Engine {
         statusNote: store.submitWasClicked(id) ? 'May already be sent. Check before retrying.' : reason
       })
       log(stopped ? 'info' : 'error', reason)
+      if (!stopped) file.write('Error details', err instanceof Error ? err.stack ?? err.message : String(err))
       // A bad key or an outage would fail every other job too, so hold the queue.
       if (!stopped && (!apiKey || err instanceof Anthropic.APIError)) {
         this.paused = true
         this.holdReason = reason
       }
+    } finally {
+      const end = store.application(id)
+      file.write('End of run', {
+        status: this.closing ? 'the app was closed' : end?.status, note: end?.statusNote, company: end?.company, title: end?.title,
+        submitPressed: store.submitWasClicked(id), seconds: Math.round((Date.now() - startedAt) / 1000), costUsd: Number(this.cost.toFixed(4))
+      })
     }
   }
 

@@ -8,6 +8,7 @@ import type { Store } from './store'
 interface Events {
   onState(state: EmailSyncState): void
   onUpdates(): void
+  onChecked(result: SyncResult): void
 }
 
 const NOT_CONNECTED = 'Add your Gmail address and app password in Settings first.'
@@ -79,10 +80,13 @@ export class EmailSync {
       }, claude)
       this.error = result.ok ? null : result.message
       if (result.ok) store.set('lastEmailSync', startedAt)
+      this.events.onChecked(result)
       return result
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
-      return { ok: false, newUpdates: 0, message: this.error }
+      const failed = { ok: false, newUpdates: 0, message: this.error }
+      this.events.onChecked(failed)
+      return failed
     } finally {
       this.syncing = false
       this.events.onState(this.state())
