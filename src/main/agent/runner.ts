@@ -11,7 +11,7 @@ import { analyzePosting, coverLetterToPdf, resumeToPdf, tailorResume, writeCover
 import type { LogFile } from '../logs'
 import type { Store } from '../store'
 import {
-  betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, skipsResume
+  betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, pageUpdate, skipsResume, withReported
 } from './format'
 import { firstMessage, SYSTEM } from './prompt'
 import { toolDefinitions, TOOLS, type ToolInput, type ToolName } from './tools'
@@ -50,6 +50,12 @@ export interface RunResult {
 
 type ToolOutput = Anthropic.Beta.BetaToolResultBlockParam['content']
 
+/** How long a site gets to answer Submit before Claude is asked to look. */
+const SUBMIT_WAIT_MS = 20_000
+const BUSY = /\b(submitting|sending|processing|uploading|loading|please wait)\b/i
+
+const CACHED = { type: 'ephemeral' as const }
+
 const NAVIGATION_LABEL = /next|continue|back|submit|apply|save|upload|attach|add|remove|sign|create|edit|close|cancel/i
 
 const KEEP_RESUME = 'The candidate always applies with a resume. Choose the option to upload one instead, or use handoff if there is none.'
@@ -68,6 +74,10 @@ export class ApplicationRun {
   private startedAt = new Date()
   private unconfirmed = 0
   private coverLetterPlace = false
+  /** The page as Claude last saw it. */
+  private seen = ''
+  /** The page's text when Submit got no reaction. */
+  private stuckOn: string | null = null
   /** The dropdown opened last by a click, so its options can be checked like a filled field. */
   private openList = ''
   private resume: 'missing' | 'reported' | 'settled' = 'missing'
@@ -108,9 +118,9 @@ export class ApplicationRun {
     ctx.file.write('Saved answers Claude can use', answers.map((a) => `[${a.id}] ${a.question} => ${a.answer}`).join('\n') || 'None')
     const opening = firstMessage({
       profile: ctx.profile, resume: tailored.resume, posting: this.posting, answers, url: app.url,
-      page: await this.look(), submitClicked: ctx.store.submitWasClicked(app.id)
+      page: await this.look(true), submitClicked: ctx.store.submitWasClicked(app.id)
     })
-    ctx.file.write('First page Claude saw', opening.slice(opening.indexOf('The browser is open')))
+    ctx.file.write('First page Claude saw', opening.job.slice(opening.job.indexOf('The browser is open')))
     return this.loop(opening)
   }
 
@@ -136,16 +146,22 @@ export class ApplicationRun {
     return `${[fileSafe(this.ctx.profile.name), kind, fileSafe(this.posting.company)].filter(Boolean).join('_')}.pdf`
   }
 
-  private async look(): Promise<string> {
+  private async look(whole = false): Promise<string> {
     const items = await this.ctx.browser.items()
     this.coverLetterPlace ||= offersCoverLetter(items)
-    return formatSnapshot(items, this.ctx.browser.state().url)
+    const page = formatSnapshot(items, this.ctx.browser.state().url)
+    const before = this.seen
+    this.seen = page
+    return whole || !before ? page : pageUpdate(before, page)
   }
 
-  private async loop(opening: string): Promise<RunResult> {
+  private async loop(opening: { candidate: string; job: string }): Promise<RunResult> {
     const { ctx } = this
     // The history is append-only: editing it would break caching and replayed thinking.
-    const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: opening }]
+    const messages: Anthropic.Beta.BetaMessageParam[] = [{
+      role: 'user',
+      content: [{ type: 'text', text: opening.candidate, cache_control: CACHED }, { type: 'text', text: opening.job }]
+    }]
     let idle = 0
 
     for (let step = 0; step < MAX_STEPS; step++) {
@@ -153,7 +169,7 @@ export class ApplicationRun {
       const message = await this.think(messages)
       messages.push({ role: 'assistant', content: message.content })
       const { usage } = message
-      ctx.file.write(`Claude, step ${step + 1}`, `${message.stop_reason}; tokens in ${usage.input_tokens}, cached ${usage.cache_read_input_tokens ?? 0}, out ${usage.output_tokens}`)
+      ctx.file.write(`Claude, step ${step + 1}`, `${message.stop_reason}; tokens in ${usage.input_tokens}, cached ${usage.cache_read_input_tokens ?? 0}, newly cached ${usage.cache_creation_input_tokens ?? 0}, out ${usage.output_tokens}`)
 
       for (const block of message.content) {
         if (block.type === 'text' && block.text.trim()) ctx.file.write('Claude says', block.text.trim())
@@ -215,10 +231,11 @@ export class ApplicationRun {
         const message = await client.beta.messages.stream({
           model: settings.model,
           max_tokens: 32000,
-          system: SYSTEM,
+          // Marked on its own, with the profile after it, so the next job in the queue reuses both.
+          system: [{ type: 'text', text: SYSTEM, cache_control: CACHED }],
           tools: toolDefinitions,
           messages,
-          cache_control: { type: 'ephemeral' },
+          cache_control: CACHED,
           output_config: { effort: 'medium' },
           ...(full && {
             thinking: { type: 'adaptive' as const, display: 'updates' as const },
@@ -242,7 +259,7 @@ export class ApplicationRun {
     const { browser } = ctx
     switch (name) {
       case 'snapshot':
-        return this.look()
+        return this.look(true)
       case 'read_page':
         return `<page>\n${(await browser.text()).slice(0, 20_000)}\n</page>`
       case 'screenshot':
@@ -315,6 +332,7 @@ export class ApplicationRun {
   private async fillForm({ fields }: ToolInput<'fill_form'>): Promise<string> {
     const { browser, log, gate, file } = this.ctx
     const report: string[] = []
+    const told = new Set<string>()
     const before = await browser.items()
     for (const field of fields) {
       await gate()
@@ -345,6 +363,7 @@ export class ApplicationRun {
         if (value) this.filled.set(question, value)
         else this.filled.delete(question)
         log('fill', `${short(question, 60)}: ${short(value || 'cleared', 60)}`)
+        told.add(field.ref)
         report.push(`${field.ref}: ok, now "${now}"`)
         file.write(`  field ${what}`, `wanted: ${wanted}\nnow:    ${now}${field.answer_id ? `\nfrom your answer ${field.answer_id}` : ''}`)
       } catch (err) {
@@ -362,6 +381,8 @@ export class ApplicationRun {
     const appeared = newFields(before, after)
     if (appeared.length) file.write('  new fields appeared', appeared.map((i) => `${i.group ? `${i.group} > ` : ''}${i.label}`).join('\n'))
     if (appeared.length) report.push('New fields appeared. Fill them too:', formatSnapshot(appeared, browser.state().url))
+    for (const { ref } of [...problems, ...appeared]) if (ref) told.add(ref)
+    this.seen = withReported(this.seen, formatSnapshot(after, browser.state().url), told)
     return report.join('\n')
   }
 
@@ -390,6 +411,11 @@ export class ApplicationRun {
       this.resume = 'reported'
       throw new Error('Not sent: the resume has not been attached in this run. Attach it. If there is no place for it, or it is already attached, use handoff so the candidate can check, then submit.')
     }
+    const before = submits ? await browser.text() : ''
+    if (submits && this.stuckOn === before) {
+      this.stuckOn = null
+      throw new Error('Not pressed again: Submit was already pressed and the page looks the same, so the application may have been sent. Wait, or look at a screenshot. Press Submit again only if you can see it was not sent.')
+    }
     if (submits || movesOn(item.label)) await this.checkGaps(submits)
     if (submits && settings.reviewBeforeSubmit) {
       await this.ctx.ask({
@@ -407,9 +433,26 @@ export class ApplicationRun {
     log('click', short(item.label || 'button', 60))
     await browser.click(ref, real_mouse)
     if (!submits) return this.look()
-    await browser.settle(900)
+    const reacted = await this.submitReaction(before)
+    this.stuckOn = reacted ? null : before
     await this.picture('after submit')
-    return `${await this.look()}\n<page_text>\n${(await browser.text()).slice(0, 5000)}\n</page_text>`
+    return `${reacted ? '' : 'The page has not reacted to Submit yet. Do not press it again unless you can see it was not sent.\n'}${await this.look()}\n<page_text>\n${(await browser.text()).slice(0, 5000)}\n</page_text>`
+  }
+
+  /** Sites can take many seconds to answer Submit. Waiting here is free, and Claude is not left to guess and press it twice. */
+  private async submitReaction(before: string): Promise<boolean> {
+    const { browser, gate } = this.ctx
+    const deadline = Date.now() + SUBMIT_WAIT_MS
+    for (;;) {
+      await browser.settle(900)
+      await gate()
+      // The page cannot be read while it is being replaced.
+      const now = await browser.text().catch(() => '')
+      const changed = !!now.trim() && now !== before
+      if (changed && (BUSY.test(before) || !BUSY.test(now))) return true
+      if (Date.now() > deadline) return changed
+      await new Promise((r) => setTimeout(r, 500))
+    }
   }
 
   /** Stops once for each thing left out, so optional parts are skipped on purpose and not by accident. */

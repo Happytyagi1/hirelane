@@ -6,6 +6,8 @@ import { BrowserController } from './browser/controller'
 import { EmailSync } from './email-sync'
 import { Engine } from './engine'
 import { registerApi } from './ipc'
+import { Fetcher } from './jobs/fetcher'
+import { JobFinder } from './jobs/finder'
 import { Logs } from './logs'
 import { ProfileStore } from './profile'
 import { SettingsStore } from './settings'
@@ -94,7 +96,11 @@ async function start(): Promise<void> {
     onAttention: attention
   })
 
-  registerApi({ window, store, settings, profile, engine, browser, email, logs, documentsDir, pushApplications })
+  // Tests answer for the job sites themselves.
+  const testSites = process.env['HIRELANE_JOB_SITES']
+  const jobs = new JobFinder(store, () => profile.get(), new Fetcher(testSites), logs, testSites ? 0 : undefined)
+
+  registerApi({ window, store, settings, profile, engine, browser, email, logs, jobs, documentsDir, pushApplications })
 
   app.on('before-quit', () => {
     engine.shutdown()

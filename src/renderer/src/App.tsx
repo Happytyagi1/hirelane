@@ -11,6 +11,7 @@ import { useTheme } from './lib/theme'
 import { toast } from './lib/toast'
 import { AppliedScreen } from './screens/applied/AppliedScreen'
 import { ApplyScreen } from './screens/apply/ApplyScreen'
+import { FindScreen } from './screens/find/FindScreen'
 import { PendingScreen } from './screens/pending/PendingScreen'
 import { ProfileScreen } from './screens/profile/ProfileScreen'
 import { SettingsScreen } from './screens/settings/SettingsScreen'
@@ -18,6 +19,7 @@ import { UpdatesScreen } from './screens/updates/UpdatesScreen'
 
 const TITLES: Record<Screen, string> = {
   apply: 'Apply',
+  find: 'Find jobs',
   pending: 'Pending',
   applied: 'Applied',
   updates: 'Updates',
@@ -50,6 +52,7 @@ function Shell() {
         {ready && (
           <div className="screen" key={screen}>
             {screen === 'apply' && <ApplyScreen />}
+            {screen === 'find' && <FindScreen />}
             {screen === 'pending' && <PendingScreen />}
             {screen === 'applied' && <AppliedScreen />}
             {screen === 'updates' && <UpdatesScreen />}

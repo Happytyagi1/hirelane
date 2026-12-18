@@ -23,7 +23,7 @@ const SYSTEM = `You tailor a new graduate's one-page resume to one job by select
 ${UNTRUSTED_RULE}
 Projects and experience:
 - Refer to everything by its id. Pick the 4 or 5 projects most relevant to the role, most relevant first, with 2 or 3 bullets each, strongest first. Include every experience entry.
-- For each bullet return its text. Keep it as it is, or lightly reword it so it uses the posting's own terms where they are true.
+- For each bullet, text is your rewording: lightly change it so it uses the posting's own terms where they are true. To keep a bullet as it is, return an empty text and do not copy it.
 - A reworded bullet states only what the original states: same facts, same numbers with their units, no new technology, tool, scale or result. If in doubt, keep the original.
 - Start each bullet with an active verb. Keep its number. Never write "we" or "our". No em dashes. No longer than the original.
 - Prefer bullets that contain a number.
@@ -39,11 +39,11 @@ function buildPrompt(profile: Profile, posting: JobPosting): string {
     : []
   const { projects, experience, skills } = profile
   return [
-    `<profile>\n${JSON.stringify({ projects, experience, skills }, null, 1)}\n</profile>`,
+    `<profile>\n${JSON.stringify({ projects, experience, skills })}\n</profile>`,
     `Group names: ${groupNames(profile).join('; ')}`,
     'May add (the candidate confirms they also know these; add the technical ones to the skills section and nowhere else): ' +
       JSON.stringify(mayAdd),
-    postingBlock(JSON.stringify(posting, null, 1))
+    postingBlock(JSON.stringify(posting))
   ].join('\n\n')
 }
 

@@ -193,6 +193,47 @@ export interface RunState {
   costUsd: number
 }
 
+// ---------- Finding jobs ----------
+
+export type JobLevel = 'entry' | 'intern' | 'unstated'
+
+export type JobField = 'software' | 'data' | 'tech'
+
+export interface FoundJob {
+  url: string
+  title: string
+  company: string
+  location: string
+  postedAt: string | null
+  source: string
+  /** The link leads to the employer's own application page, so Hirelane can apply there. */
+  direct: boolean
+  /** 0 to 100, from the title, level, skills, place and age. */
+  score: number
+  field: JobField
+  level: JobLevel
+  /** Skills from the profile that the posting names. */
+  skills: string[]
+  canada: boolean
+  province: string | null
+  /** The application already made or waiting for this job. */
+  applicationId: string | null
+}
+
+export interface JobSearch {
+  jobs: FoundJob[]
+  at: string
+  /** Sources that could not be read this time. */
+  failed: string[]
+}
+
+export interface CompanyPage {
+  url: string
+  title: string
+  company: string
+  location: string
+}
+
 // ---------- Email updates ----------
 
 export type UpdateCategory = 'interview' | 'offer' | 'rejection' | 'action_needed' | 'received' | 'other'

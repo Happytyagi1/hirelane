@@ -13,6 +13,7 @@ How to work
 - For a college or advanced diploma, choose the form's college diploma option. If it has none, choose Associate's Degree, never Other, Bachelor's or High School Diploma. The same goes for "highest degree completed or being pursued".
 - When the profile's end date for a program is in the future, the candidate has not graduated and is actively pursuing it: "Did you graduate?" is No, "Are you currently pursuing this degree?" is Yes.
 - Never delete an entry because one field is difficult. For a search field, try a shorter or fuller name, then "Other". If it still fails, use handoff so the candidate can fill that one field.
+- After an action on the same page you are told only what changed. Use snapshot when you need the whole page again.
 - Read validation messages after each step and fix what they name. If something fails twice the same way, try another way: click with real_mouse, press_key, or screenshot to see the page.
 - Whenever the form has a place for a cover letter, add one, even if it is optional: attach it, or paste it into a text box. Skip it only if the employer says not to send one.
 - Keep text answers specific and short (2 to 5 sentences unless the form asks for more), written as the candidate, using only facts in the profile and posting. Plain words, no clichés.
@@ -61,14 +62,15 @@ const RETRY_NOTE = `
 An earlier run already pressed the submit button for this job. Before anything else, look for signs that it went through, such as an "already applied" message. If you cannot tell, ask the candidate.
 `
 
-export function firstMessage({ profile, resume, posting, answers, url, page, submitClicked }: Opening): string {
+/** In two parts: what is the same for every job comes first, so it can be read from the cache for the next one. */
+export function firstMessage({ profile, resume, posting, answers, url, page, submitClicked }: Opening): { candidate: string; job: string } {
   const today = new Date().toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' })
   const saved = answers.map((a) => `[${a.id}] ${a.question} => ${a.answer}`).join('\n')
-  return `Today is ${today}. Apply to this job.
-
-<profile>
+  return {
+    candidate: `<profile>
 ${JSON.stringify(profile)}
-</profile>
+</profile>`,
+    job: `Today is ${today}. Apply to this job.
 
 <resume_for_this_job>
 Skills listed: ${resume.skills.map((s) => `${s.group}: ${s.items.join(', ')}`).join('; ')}
@@ -87,4 +89,5 @@ ${posting.description.slice(0, 8000)}
 ${submitClicked ? RETRY_NOTE : ''}
 The browser is open on the page below.
 ${page}`
+  }
 }

@@ -1,4 +1,4 @@
-import type { ActivityEntry, ActivityKind, Application, ApplicationStatus, EmailUpdate, InputRequest, Profile, SavedAnswer, SiteLogin } from '@shared/types'
+import type { ActivityEntry, ActivityKind, Application, ApplicationStatus, EmailUpdate, FoundJob, InputRequest, Profile, SavedAnswer, SiteLogin } from '@shared/types'
 
 const HOUR = 3_600_000
 
@@ -132,3 +132,17 @@ export function profile(): Profile {
     claimPostingSkills: true
   }
 }
+
+const found = (title: string, company: string, location: string, hours: number, score: number, extra: Partial<FoundJob> = {}): FoundJob => ({
+  url: `https://jobs.example/${company}/${title}`.replaceAll(' ', '-'), title, company, location, postedAt: ago(hours), source: 'Company careers page', direct: true,
+  score, field: 'software', level: 'entry', skills: ['Python', 'React', 'SQL', 'Docker'], canada: true, province: 'Ontario', applicationId: null, ...extra
+})
+
+export const foundJobs: FoundJob[] = [
+  found('Junior software developer', 'Northgate Labs', 'Waterloo, ON', 2, 92),
+  found('Software engineer, new grad', 'Kestrel Health', 'Toronto, ON', 9, 84, { source: 'U of T Startups' }),
+  found('Web developer', 'Maple Insurance Brokers', 'Oakville, ON', 20, 61, { source: 'Indeed, through Job Bank', direct: false, level: 'unstated', skills: ['JavaScript'] }),
+  found('Data analyst', 'Harbour Credit Union', 'Vancouver, BC', 60, 48, { source: 'Zapply', field: 'data', level: 'unstated', skills: [], province: 'British Columbia' }),
+  found('Software developer intern', 'Lumen Robotics', 'Ottawa, ON', 100, 70, { level: 'intern' }),
+  found('Software engineer I', 'Tidewater Pay', 'Austin, TX', 200, 66, { source: 'Simplify', canada: false, province: null })
+]

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({}))
 
 import {
-  betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, skipsResume
+  betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, pageUpdate, skipsResume, withReported
 } from '../src/main/agent/format'
 import { Store, urlKey } from '../src/main/store'
 import { extractLinks, isLinkedIn } from '../src/main/ipc'
@@ -113,6 +113,38 @@ it('writes a log per run, hides secrets and deletes old files', () => {
 
 it('never shows a private number the candidate typed', () => {
   expect(formatSnapshot([{ ref: 'f0e1', kind: 'text', label: 'Social insurance number', value: '046 454 286' }], 'https://x.test/')).not.toContain('046')
+})
+
+describe('what Claude is told about a page it has seen', () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ ref: `f0e${i}`, kind: 'radio' as const, label: `Option ${i}`, group: `Question ${i >> 1}` }))
+  const page = formatSnapshot(items, 'https://x.test/')
+
+  it('is only what changed, with its question', () => {
+    const now = formatSnapshot([...items.slice(0, 19).map((i) => (i.ref === 'f0e3' ? { ...i, checked: true } : i)), { kind: 'message' as const, label: 'Phone is required' }], 'https://x.test/')
+    const update = pageUpdate(page, now)
+    expect(update).toContain('? Question 1\n[f0e3] radio "Option 3" (checked)\n! Phone is required')
+    expect(update).toContain('Gone: f0e19')
+    expect(update).not.toContain('Option 5')
+    expect(pageUpdate(page, page)).toContain('Nothing has changed')
+  })
+
+  it('leaves out fields already reported', () => {
+    const now = formatSnapshot(items.map((i) => ({ ...i, checked: i.ref !== 'f0e7' })), 'https://x.test/')
+    const told = new Set(items.map((i) => i.ref).filter((r) => r !== 'f0e5'))
+    const update = pageUpdate(withReported(page, now, told), now)
+    expect(update).toContain('? Question 2\n[f0e5] radio "Option 5" (checked)\n</page>')
+    expect(update).not.toContain('Gone')
+    expect(update).not.toContain('Option 4')
+  })
+
+  it('is the whole page when it is another one, was cut or is mostly new', () => {
+    const elsewhere = formatSnapshot(items, 'https://x.test/2')
+    expect(pageUpdate(page, elsewhere)).toBe(elsewhere)
+    const other = formatSnapshot(items.map((i) => ({ ...i, label: 'New' })), 'https://x.test/')
+    expect(pageUpdate(page, other)).toBe(other)
+    const long = formatSnapshot(Array.from({ length: 900 }, (_, i) => ({ ref: `f0e${i}`, kind: 'button' as const, label: `A long button label number ${i}` })), 'https://x.test/')
+    expect(pageUpdate(long, long)).toBe(long)
+  })
 })
 
 it('recognizes LinkedIn links', () => {

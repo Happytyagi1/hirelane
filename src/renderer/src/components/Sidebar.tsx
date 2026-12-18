@@ -1,4 +1,4 @@
-import { Bell, CircleCheck, Clock, Send, Settings, UserRound, type LucideIcon } from 'lucide-react'
+import { Bell, CircleCheck, Clock, Search, Send, Settings, UserRound, type LucideIcon } from 'lucide-react'
 import { APPLIED_STATUSES, PENDING_STATUSES } from '@shared/types'
 import { useNav, type Screen } from '../lib/nav'
 import { useAppData } from '../lib/store'
@@ -22,6 +22,7 @@ export function Sidebar() {
 
   const main: Item[] = [
     { screen: 'apply', label: 'Apply', icon: Send },
+    { screen: 'find', label: 'Find jobs', icon: Search },
     {
       screen: 'pending', label: 'Pending', icon: Clock, count: pending.length, countLabel: 'pending',
       alert: pending.some((a) => a.status === 'needs_input')

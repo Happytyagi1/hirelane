@@ -103,11 +103,29 @@ const form = page('Application form', `
       const body = new FormData()
       for (const [k, v] of Object.entries(state)) body.append(k, v)
       for (const id of ['resume', 'cover']) if ($(id).files[0]) body.append(id, $(id).files[0])
+      await new Promise((r) => setTimeout(r, 3000)) // real sites are slow, and show nothing meanwhile
       const reply = await fetch('/submit', { method: 'POST', body })
       if (reply.ok) document.body.innerHTML = '<h1>Thank you for applying</h1><p>We received your application for Junior Software Developer.</p>'
       else $('error').textContent = await reply.text()
     }
   </script>`)
+
+/** Stands in for the job sites the search reads. Most of them are down. */
+function jobSite(url, own) {
+  const ago = (hours) => Math.round(Date.now() / 1000 - hours * 3600)
+  if (url.includes('/SimplifyJobs/')) {
+    const job = (title, company, path, hours) => ({
+      active: true, is_visible: true, title, company_name: company, url: `${own}${path}`, locations: ['Toronto, ON, Canada'], date_posted: ago(hours)
+    })
+    return [job('Junior Software Developer', 'Northwind Labs', '/jobs/42', 5), job('Software Engineer, New Grad', 'Found Works', '/jobs/closed/found', 1),
+      job('Junior Data Analyst', 'Data Works', '/jobs/closed/data', 2),
+      job('Junior Web Developer', 'Old Post', '/jobs/closed/old', 24 * 30), job('Senior Software Engineer', 'Too Senior', '/jobs/closed/senior', 1)]
+  }
+  if (url.startsWith('https://api.lever.co/v0/postings/seenelsewhere?')) {
+    return [{ hostedUrl: `${own}/jobs/closed/seen`, text: 'Software Developer', categories: { location: 'Toronto, ON' }, createdAt: Date.now() }]
+  }
+  return null
+}
 
 const REQUIRED = { name: 'Full name', email: 'Email', country: 'Country', school: 'School', degree: 'Degree', city: 'City', auth: 'Work authorization', sponsor: 'Sponsorship', why: 'Why', resume: 'Resume', cover: 'Cover letter' }
 
@@ -117,6 +135,11 @@ export async function startSite() {
   const server = createServer(async (req, res) => {
     const html = (body) => res.setHeader('content-type', 'text/html').end(body)
     const path = req.url.split('?')[0]
+    if (path === '/job-sites') {
+      const found = jobSite(new URL(req.url, 'http://x').searchParams.get('url'), `http://localhost:${server.address().port}`)
+      res.statusCode = found ? 200 : 503
+      return res.end(JSON.stringify(found))
+    }
     if (path === '/jobs/42') return html(posting)
     if (path.startsWith('/jobs/denied')) return html(page('Denied', '<h1>Developer, DENIED-KEY</h1><p>The stand-in for Claude rejects the API key for this posting.</p>'))
     if (path.startsWith('/jobs/closed')) return html(page('Closed', '<h1>This job is no longer accepting applications</h1>'))

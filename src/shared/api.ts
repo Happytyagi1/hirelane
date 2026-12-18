@@ -1,5 +1,5 @@
 import type {
-  ActivityEntry, Application, ApplicationStatus, EmailSyncState, EmailUpdate, InputResponse,
+  ActivityEntry, Application, ApplicationStatus, CompanyPage, EmailSyncState, EmailUpdate, InputResponse, JobSearch,
   Profile, RunState, SavedAnswer, Settings, SettingsPatch, SiteLogin, SyncResult, TestResult
 } from './types'
 
@@ -23,6 +23,11 @@ export interface Api {
   /** Save-as dialog. Resolves to the saved path, or null if cancelled. */
   downloadDocument(id: string, kind: 'resume' | 'cover'): Promise<string | null>
   listActivity(applicationId: string): Promise<ActivityEntry[]>
+
+  /** Recent results are reused unless `refresh` is set. Does not use Claude. */
+  findJobs(refresh: boolean): Promise<JobSearch>
+  hideJob(url: string): Promise<void>
+  findCompanyPage(company: string, title: string): Promise<CompanyPage | null>
 
   getRunState(): Promise<RunState>
   pauseRun(): Promise<void>
@@ -69,7 +74,7 @@ export interface ApiEvents {
 
 export const API_METHODS = [
   'listApplications', 'addLinks', 'retryApplication', 'setApplicationStatus', 'deleteApplication',
-  'openDocument', 'downloadDocument', 'listActivity', 'getRunState', 'pauseRun', 'resumeRun', 'stopRun',
+  'openDocument', 'downloadDocument', 'listActivity', 'findJobs', 'hideJob', 'findCompanyPage', 'getRunState', 'pauseRun', 'resumeRun', 'stopRun',
   'respond', 'setBrowserBounds', 'browserNavigate', 'listUpdates', 'markUpdateRead', 'syncEmail',
   'getEmailState', 'getProfile', 'saveProfile', 'previewResume', 'getSettings', 'saveSettings',
   'testClaude', 'testEmail', 'listAnswers', 'saveAnswer', 'deleteAnswer',

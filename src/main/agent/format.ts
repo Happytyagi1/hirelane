@@ -34,6 +34,45 @@ export function formatSnapshot(items: PageItem[], url: string): string {
   return `URL: ${url}\n<page>\n${body || '(nothing to interact with yet)'}\n</page>`
 }
 
+const refOf = (line: string) => /^\[(\w+)\]/.exec(line)?.[1]
+
+/** The page Claude saw, brought up to date for fields it has since been told about. */
+export function withReported(seen: string, page: string, refs: Set<string>): string {
+  const told = page.split('\n').filter((l) => refs.has(refOf(l) ?? ''))
+  const toldRefs = new Set(told.map(refOf))
+  return [...seen.split('\n').filter((l) => !refOf(l) || !toldRefs.has(refOf(l))), ...told].join('\n')
+}
+
+/**
+ * What to tell Claude about a page it has already seen: only the lines that differ.
+ * The full page is sent when it is another page, was cut, or has changed a lot.
+ */
+export function pageUpdate(before: string, after: string): string {
+  const [old, now] = [before.split('\n'), after.split('\n')]
+  const cut = (lines: string[]) => lines.some((l) => l.startsWith('… cut.'))
+  if (old[0] !== now[0] || cut(old) || cut(now)) return after
+  const known = new Set(old)
+  const changed: string[] = []
+  let group = ''
+  for (const line of now) {
+    if (line.startsWith('? ')) group = line
+    if (known.has(line)) continue
+    // A field means little without the question above it.
+    if (group && line !== group && line.startsWith('[') && !changed.includes(group)) changed.push(group)
+    changed.push(line)
+  }
+  const refs = new Set(now.map(refOf))
+  const left = new Set(now)
+  const gone = old.filter((l) => !left.has(l) && !(refOf(l) && refs.has(refOf(l)))).map((l) => refOf(l) ?? l)
+  const update = [
+    now[0]!, 'Same page. Everything not mentioned here is as it was.',
+    ...(gone.length ? [`Gone: ${gone.join(', ')}`] : []),
+    ...(changed.length ? ['<page>', ...changed, '</page>'] : []),
+    ...(gone.length || changed.length ? [] : ['Nothing has changed.'])
+  ].join('\n')
+  return update.length < after.length * 0.6 ? update : after
+}
+
 /**
  * Facts only the candidate can state. Filling one of these needs the id of an
  * answer they gave, so a guess can never reach an employer.

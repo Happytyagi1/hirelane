@@ -21,7 +21,7 @@ const claude = await startClaude(profile)
 // HIRELANE_EXE tests a packaged build instead of the source folder.
 const exe = process.env.HIRELANE_EXE
 const app = spawn(exe ?? electron, ['--remote-debugging-port=0', ...(exe ? [] : [root])], {
-  env: { ...process.env, HIRELANE_DATA_DIR: dataDir, ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url }
+  env: { ...process.env, HIRELANE_DATA_DIR: dataDir, ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url, HIRELANE_JOB_SITES: `${site.url}/job-sites?url=` }
 })
 let log = ''
 const port = await new Promise((done, fail) => {
@@ -184,6 +184,54 @@ try {
   await api('pauseRun')
   await api('stopRun')
   await until('the next job after stopping a paused one', async () => (await byPath('/closed/4')).status === 'failed')
+
+  // Finding jobs: search, filter by age, apply, and look a job up on the company's site.
+  const text = () => evaluate('document.querySelector("main")?.innerText ?? document.body.innerText')
+  const press = (label, within = 'document') => evaluate(`(() => {
+    const button = [...${within}.querySelectorAll('button')].find((b) => b.innerText.trim().startsWith(${JSON.stringify(label)}))
+    if (!button) throw new Error('No button ${label}')
+    button.click()
+  })()`)
+  await press('Find jobs')
+  await until('the found jobs', async () => (await text()).includes('Found Works'))
+  const shown = await text()
+  assert.ok(shown.includes('Northwind Labs') && !shown.includes('Too Senior') && !shown.includes('Old Post'), shown)
+  assert.ok(shown.includes('View application'), 'a job already applied to is marked')
+  assert.match(shown, /Could not reach: .*Job Bank/)
+  await screenshot('6-find')
+  const choose = (label, value) => evaluate(`(() => {
+    const select = document.querySelector('select[aria-label="${label}"]')
+    select.value = ${JSON.stringify(value)}
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await choose('Kind of job', 'data')
+  await until('only data jobs', async () => { const t = await text(); return t.includes('Data Works') && !t.includes('Found Works') })
+  await choose('Kind of job', 'all')
+  await press('3 hours')
+  await until('the 3 hour filter', async () => !(await text()).includes('Northwind Labs'))
+  await press('Any time')
+  await until('older jobs', async () => (await text()).includes('Old Post'))
+  const row = '[...document.querySelectorAll(".find-table tbody tr")].find((r) => r.innerText.includes("Found Works"))'
+  await press('Apply', row)
+  await until('the found job to be tried', async () => (await byPath('/closed/found'))?.status === 'failed')
+  await until('the row to change', () => evaluate(`${row}.innerText.includes('View application')`))
+  await evaluate(`[...document.querySelectorAll('.find-table tbody tr')].find((r) => r.innerText.includes('Old Post')).querySelector('[title="Not interested"]').click()`)
+  await until('the hidden job to go', async () => !(await text()).includes('Old Post'))
+  assert.ok(!(await api('findJobs', true)).jobs.some((j) => j.company === 'Old Post'), 'a hidden job stays hidden')
+  await evaluate(`(() => {
+    for (const [i, value] of ['Seen Elsewhere Inc.', 'Software Developer'].entries()) {
+      const box = document.querySelectorAll('.company-page input')[i]
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, value)
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  })()`)
+  await until('the find button', () => evaluate('!document.querySelector(".company-page button").disabled'))
+  await press('Find company page', 'document.querySelector(".company-page")')
+  await until('the company page', () => evaluate('!!document.querySelector(".company-page-result .primary")'))
+  await evaluate('document.querySelector(".find-elsewhere").scrollIntoView()')
+  await screenshot('7-company-page')
+  await press('Apply', 'document.querySelector(".company-page-result")')
+  await until('the looked-up job to be tried', async () => (await byPath('/closed/seen'))?.status === 'failed')
 
   const logs = join(dataDir, 'logs')
   const names = readdirSync(logs).sort()

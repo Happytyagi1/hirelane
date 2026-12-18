@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { PENDING_STATUSES } from '@shared/types'
 import { useAppData } from './store'
 
-export type Screen = 'apply' | 'pending' | 'applied' | 'updates' | 'profile' | 'settings'
+export type Screen = 'apply' | 'find' | 'pending' | 'applied' | 'updates' | 'profile' | 'settings'
 
 /** Called before leaving a screen. Returning false holds the move; call `proceed` later. */
 type Guard = (proceed: () => void) => boolean

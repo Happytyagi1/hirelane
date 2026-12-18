@@ -71,3 +71,13 @@ tr.open, .detail-row { background: var(--subtle); }
 .empty { display: grid; justify-items: center; gap: 4px; margin: auto; padding: 72px 24px; text-align: center; color: var(--text-2); }
 .empty h2 { font-size: 15px; color: var(--text); }
 .empty .btn { margin-top: 10px; }
+
+.find-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: 8px 20px; color: var(--text-2); }
+.find-table th:nth-child(1) { width: 34%; }
+.find-table th:nth-child(2) { width: 32%; }
+.find-more { display: flex; margin: 14px auto; }
+.find-elsewhere { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 20px 40px; margin-top: 14px; padding: 22px 20px 28px; border-top: 1px solid var(--line); }
+.site-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.company-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: end; gap: 10px; margin-top: 10px; }
+.company-page-result { display: flex; align-items: center; gap: 10px; grid-column: 1 / -1; }
+.find-credits { display: flex; flex-wrap: wrap; gap: 4px 12px; grid-column: 1 / -1; }

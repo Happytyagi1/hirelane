@@ -64,6 +64,7 @@ const APPLY = [
     ]
   },
   (t, all) => {
+    all.expect(/Same page\. Everything not mentioned/, t, 'only changes are sent for a page already seen')
     all.expect(/blank sections: Education/, t, 'a blank section the profile could fill is caught before submitting')
     all.expect(/fields are blank:.*"Desired Pay"/, t, 'a blank optional field is pointed out before submitting')
     all.expect(/place for a cover letter/, t, 'a skipped cover letter is pointed out before submitting')
@@ -106,7 +107,7 @@ const JSON_REPLIES = {
     requiredSkills: ['Node.js', 'React', 'SQL', 'Docker', 'Kubernetes', 'COBOL'], coverLetterRequired: /cover letter/i.test(prompt)
   }),
   plan: (_prompt, profile) => ({
-    projects: profile.projects.map((p) => ({ id: p.id, bullets: p.bullets.map(({ id, text }) => ({ id, text })) })),
+    projects: profile.projects.map((p) => ({ id: p.id, bullets: p.bullets.map(({ id }) => ({ id, text: '' })) })),
     experience: [],
     skills: [...profile.skills, { group: profile.skills[0].group, items: ['Kubernetes'] }]
   }),
@@ -127,7 +128,8 @@ export async function startClaude(profile) {
   }
 
   const agentTurn = (body) => {
-    const key = body.messages[0].content
+    const key = body.messages[0].content.map((b) => b.text).join('\n')
+    if (!body.system[0].cache_control || !body.messages[0].content[0].cache_control) problems.push('The shared part is not cached')
     const previous = histories.get(key) ?? []
     const sent = body.messages.map((m) => JSON.stringify(m))
     if (previous.some((m, i) => m !== sent[i])) problems.push('History was edited instead of appended to')
@@ -141,7 +143,7 @@ export async function startClaude(profile) {
     if (body.tool_choice && body.tool_choice.type !== 'auto') problems.push('Forced tool_choice is rejected by this model')
     histories.set(key, sent)
 
-    const text = typeof last.content === 'string' ? last.content : last.content.map((b) => (typeof b.content === 'string' ? b.content : '')).join('\n')
+    const text = typeof last.content === 'string' ? last.content : last.content.map((b) => b.text ?? (typeof b.content === 'string' ? b.content : '')).join('\n')
     const script = /\/jobs\/closed/.test(key) ? CLOSED : APPLY
     const step = script[(body.messages.length - 1) / 2]
     if (!step) throw new Error('The script has no more steps')

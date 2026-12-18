@@ -11,6 +11,7 @@ import type { EmailSync } from './email-sync'
 import type { Engine } from './engine'
 import type { ProfileStore } from './profile'
 import { decrypt, type SettingsStore } from './settings'
+import type { JobFinder } from './jobs/finder'
 import type { Logs } from './logs'
 import type { Store } from './store'
 
@@ -25,6 +26,7 @@ interface Deps {
   documentsDir: string
   pushApplications(): void
   logs: Logs
+  jobs: JobFinder
 }
 
 /** LinkedIn needs a sign-in and does not allow automated tools, so its jobs are applied to on the company's site. */
@@ -47,7 +49,7 @@ export function extractLinks(text: string): { links: string[]; invalid: string[]
 }
 
 export function registerApi(deps: Deps): void {
-  const { window, store, settings, profile, engine, browser, email, logs, documentsDir, pushApplications } = deps
+  const { window, store, settings, profile, engine, browser, email, logs, jobs, documentsDir, pushApplications } = deps
 
   const documentPath = (id: string, kind: 'resume' | 'cover'): string => {
     const item = store.application(id)
@@ -111,6 +113,10 @@ export function registerApi(deps: Deps): void {
       return filePath
     },
     listActivity: async (id) => store.activity(id),
+
+    findJobs: async (refresh) => jobs.search(refresh),
+    hideJob: async (url) => jobs.hide(url),
+    findCompanyPage: async (company, title) => jobs.companyPage(company, title),
 
     getRunState: async () => engine.state(),
     pauseRun: async () => engine.pause(),

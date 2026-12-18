@@ -82,8 +82,8 @@ function repair(paragraphs: string[], problem: Problem): string[] {
 export async function writeCoverLetter(claude: Claude, profile: Profile, posting: JobPosting): Promise<CoverLetterContent> {
   const { name, location, education, experience, projects, certifications, skills } = profile
   const prompt = [
-    `<profile>\n${JSON.stringify({ name, location, education, experience, projects, certifications, skills }, null, 1)}\n</profile>`,
-    postingBlock(JSON.stringify(posting, null, 1)),
+    `<profile>\n${JSON.stringify({ name, location, education, experience, projects, certifications, skills })}\n</profile>`,
+    postingBlock(JSON.stringify(posting)),
     'Write the three paragraphs.'
   ].join('\n\n')
   const draft = async (text: string): Promise<string[]> =>

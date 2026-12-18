@@ -111,6 +111,16 @@ export function installMock(): void {
     getProfile: async () => profile,
     saveProfile: async (next) => { profile = next },
     previewResume: async () => {},
+    async findJobs() {
+      await wait(700)
+      const jobs = empty ? [] : data.foundJobs.map((j) => ({ ...j, applicationId: applications.find((a) => a.url === j.url)?.id ?? null }))
+      return { jobs, at: new Date().toISOString(), failed: [] }
+    },
+    hideJob: async () => {},
+    async findCompanyPage(company, title) {
+      await wait(500)
+      return { url: 'https://jobs.example/company/1', title, company, location: 'Toronto, ON' }
+    },
     getSettings: async () => settings,
     async saveSettings({ apiKey, emailPassword, ...patch }) {
       settings = { ...settings, ...patch }
