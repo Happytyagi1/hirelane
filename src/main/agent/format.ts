@@ -157,7 +157,7 @@ export function blankFields(items: PageItem[]): string[] {
   const answered = new Set(items.filter((i) => i.kind === 'radio' && i.checked).map((i) => i.group))
   const blank = items.filter((i) => i.ref && !i.disabled && FILLABLE.includes(i.kind) &&
     (i.kind === 'radio' ? i.group && !answered.has(i.group) : !i.value || PLACEHOLDER.test(i.value)))
-  const names = blank.map((i) => (i.kind === 'radio' ? i.group! : i.label || i.group || '').trim())
+  const names = blank.map((i) => (i.kind === 'radio' ? i.group! : i.label || i.group || '').trim() || (i.required ? `Field with no readable name [${i.ref}]` : ''))
   return [...new Set(names)].filter((n) => n && !RARELY_NEEDED.test(n) && !COVER_LETTER.test(n) && !isForbiddenField(n))
 }
 

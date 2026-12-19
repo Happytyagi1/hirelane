@@ -22,6 +22,7 @@ const form = page('Application form', `
   <h2>Apply to Northwind Labs</h2>
   <label for="name">Full name *</label><input id="name" type="text" required>
   <label for="email">Email *</label><input id="email" type="email" required>
+  <acme-input id="confirm"></acme-input>
   <label id="country-label">Country *</label>
   <div><input id="country" type="text" role="combobox" aria-labelledby="country-label" aria-autocomplete="list" autocomplete="off"><div id="list" role="listbox" class="options" hidden></div></div>
   <div><label>Resume *</label><button type="button" id="attach">Attach resume</button><input class="hide" type="file" id="resume" aria-label="Resume"></div>
@@ -49,13 +50,89 @@ const form = page('Application form', `
   <div><span class="wrap"><label><input type="checkbox" name="condition[]" value="1" id="agree"><span>1</span></label></span><span> I agree to the <a href="/privacy">Privacy Policy</a>.</span></div>
   <label for="why">Why do you want this role? *</label><textarea id="why"></textarea>
   <label><input type="checkbox" id="news" checked> Send me marketing emails</label>
+  <acme-select id="security"><span slot="label">How much security work have you done?</span></acme-select>
+  <acme-select id="source"><span slot="label">Where did you see this job?</span></acme-select>
+  <label for="langs">Which programming languages do you know? (Select all that apply)</label><span id="chosen"></span>
+  <input id="langs" type="text" role="combobox" aria-autocomplete="list" autocomplete="off"><div id="langlist" role="listbox" aria-multiselectable="true" class="options"></div>
+  <acme-radios id="team"><span slot="label">How often do you work in a team?</span></acme-radios>
   <p id="error" role="alert" class="error"></p>
-  <button id="send">Submit application</button>
+  <acme-button id="send"><span>Submit application</span></acme-button>
+  <acme-button id="cookies">Cookie Settings</acme-button>
   <script>
+    // Web components, as on SmartRecruiters: the words are outside the real button,
+    // and a wrong field is marked with a class that has "error" in it.
+    customElements.define('acme-button', class extends HTMLElement {
+      connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<style>button{padding:8px 16px}</style><button type="button"><div><slot></slot></div></button>' }
+    })
+    customElements.define('acme-input', class extends HTMLElement {
+      connectedCallback() {
+        this.attachShadow({ mode: 'open' }).innerHTML = '<label for="in">Confirm your email *</label><input id="in" type="email" aria-required="true"><div role="alert" hidden><slot name="x">Please provide the same email address</slot></div>'
+        this.input = this.shadowRoot.querySelector('input')
+        this.input.addEventListener('input', () => { state.confirm = this.input.value; this.check() })
+      }
+      check() {
+        const wrong = state.confirm !== state.email
+        this.input.className = wrong ? 'acme-input--error' : ''
+        this.input.setAttribute('aria-invalid', String(wrong))
+        this.shadowRoot.querySelector('[role=alert]').hidden = !wrong
+      }
+    })
+    // The question, the options and the choice are all words handed in from outside the component.
+    customElements.define('acme-words', class extends HTMLElement {
+      connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<span><slot></slot></span>' }
+    })
+    customElements.define('acme-select', class extends HTMLElement {
+      connectedCallback() {
+        const choices = { security: ['None', '1 to 2 years'], source: ['Job board', 'Referral', 'None'] }[this.id]
+        const root = this.attachShadow({ mode: 'open' })
+        root.innerHTML = '<label for="b"><slot name="label"></slot><span aria-hidden="true">*</span></label><button id="b" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true"><acme-words></acme-words></button><div role="listbox"></div>'
+        const button = root.querySelector('button')
+        // Loaded when opened, and left open until something is chosen.
+        button.onclick = () => setTimeout(() => {
+          button.setAttribute('aria-expanded', 'true')
+          root.querySelector('[role=listbox]').replaceChildren(...choices.map((name) => {
+            const option = document.createElement('div'), label = document.createElement('acme-words')
+            option.setAttribute('role', 'option'); label.textContent = name; option.append(label)
+            option.onclick = () => {
+              state[this.id] = name
+              root.querySelector('acme-words').textContent = name
+              button.setAttribute('aria-expanded', 'false')
+              root.querySelector('[role=listbox]').replaceChildren()
+            }
+            return option
+          }))
+        }, 500)
+      }
+    })
+    customElements.define('acme-radios', class extends HTMLElement {
+      connectedCallback() {
+        const root = this.attachShadow({ mode: 'open' })
+        root.innerHTML = '<fieldset><legend><slot name="label"></slot></legend><acme-words role="radio" aria-checked="false">Often</acme-words> <acme-words role="radio" aria-checked="false">Rarely</acme-words></fieldset>'
+        for (const radio of root.querySelectorAll('[role=radio]')) radio.onclick = () => {
+          state[this.id] = radio.textContent
+          for (const r of root.querySelectorAll('[role=radio]')) r.setAttribute('aria-checked', String(r === radio))
+        }
+      }
+    })
     const $ = (id) => document.getElementById(id)
+    // Takes several choices, and its list stays open between them.
+    const languages = new Set()
+    const listLanguages = () => {
+      if (!$('langlist').children.length) $('langlist').replaceChildren(...['C++', 'JavaScript', 'Python', 'SQL'].map((name) => {
+        const d = document.createElement('div'); d.setAttribute('role', 'option'); d.setAttribute('aria-selected', 'false'); d.textContent = name
+        d.onclick = () => {
+          if (!languages.delete(name)) languages.add(name)
+          d.setAttribute('aria-selected', String(languages.has(name)))
+          state.languages = [...languages].join(); $('chosen').textContent = state.languages; $('langs').value = ''
+        }
+        return d
+      }))
+    }
+    $('langs').addEventListener('click', listLanguages)
     const state = { news: true }            // like React: only events change it
     for (const id of ['name', 'email', 'sin', 'why']) $(id).addEventListener('input', (e) => { state[id] = e.target.value })
     $('why').addEventListener('blur', () => { $('why').value = state.why = $('why').value.replace(/[-']/g, '') })
+    $('email').addEventListener('blur', () => $('confirm').check())
     $('news').addEventListener('change', (e) => { state.news = e.target.checked })
     document.querySelectorAll('[name=auth]').forEach((r) => r.addEventListener('change', () => { state.auth = r.value }))
     document.querySelectorAll('[data-sponsor]').forEach((b) => b.addEventListener('click', () => {
@@ -130,7 +207,7 @@ function jobSite(url, own) {
   return null
 }
 
-const REQUIRED = { name: 'Full name', email: 'Email', country: 'Country', school: 'School', degree: 'Degree', city: 'City', auth: 'Work authorization', sponsor: 'Sponsorship', why: 'Why', resume: 'Resume', cover: 'Cover letter' }
+const REQUIRED = { name: 'Full name', email: 'Email', confirm: 'Confirmed email', country: 'Country', school: 'School', degree: 'Degree', city: 'City', auth: 'Work authorization', security: 'Security work', source: 'Where you saw the job', team: 'Team work', sponsor: 'Sponsorship', why: 'Why', resume: 'Resume', cover: 'Cover letter' }
 
 export async function startSite() {
   const submissions = []

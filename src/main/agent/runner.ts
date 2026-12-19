@@ -358,7 +358,8 @@ export class ApplicationRun {
           this.reminded.add(`degree ${question}`)
           throw new Error(`Choose "${degree}": it is the closest match to the candidate's diploma.`)
         }
-        const now = await browser.fill(field.ref, field.value)
+        const choices = isList && !item.options?.includes(field.value) ? field.value.split(' | ').map((c) => c.trim()).filter(Boolean) : []
+        const now = choices.length > 1 ? await this.chooseAll(field.ref, choices) : await browser.fill(field.ref, field.value)
         const value = isOption ? (now === 'true' ? item.label : '') : now
         if (value) this.filled.set(question, value)
         else this.filled.delete(question)
@@ -391,6 +392,23 @@ export class ApplicationRun {
     for (const { ref } of [...problems, ...appeared]) if (ref) told.add(ref)
     this.seen = withReported(this.seen, formatSnapshot(after, browser.state().url), told)
     return report.join('\n')
+  }
+
+  /** For fields that take several choices. One that is not offered does not stop the others. */
+  private async chooseAll(ref: string, choices: string[]): Promise<string> {
+    const chosen: string[] = []
+    const failed: string[] = []
+    for (const choice of choices) {
+      await this.ctx.gate()
+      try {
+        await this.ctx.browser.fill(ref, choice)
+        chosen.push(choice)
+      } catch (err) {
+        failed.push(messageOf(err))
+      }
+    }
+    if (!chosen.length) throw new Error(failed[0])
+    return `${chosen.join(', ')}${failed.length ? ` (not chosen: ${failed.join(' ')})` : ''}`
   }
 
   private async click({ ref, answer_id, final_submit, real_mouse }: ToolInput<'click'>): Promise<string> {

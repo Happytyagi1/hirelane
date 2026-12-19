@@ -19,7 +19,7 @@ export const TOOLS = {
     input: z.object({})
   },
   fill_form: {
-    description: 'Fill many fields at once: text, selects, dropdowns with search, checkboxes ("true"/"false") and radio options ("true" on the option to choose). Each field reports its result.',
+    description: 'Fill many fields at once: text, selects, dropdowns with search, checkboxes ("true"/"false") and radio options ("true" on the option to choose). For a list that takes several choices, separate them with " | ". Each field reports its result.',
     input: z.object({
       fields: z.array(z.object({ ref, value: z.string(), answer_id: answerId })).min(1).max(60)
     })

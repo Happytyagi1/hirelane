@@ -116,7 +116,12 @@ try {
   assert.equal(site.submissions.length, 1, 'sent exactly once')
   const [sent] = site.submissions
   assert.equal(sent.name, 'Alex Doe')
+  assert.equal(sent.confirm, 'alex@example.com', 'the email is typed the second time')
   assert.equal(sent.country, 'Canada')
+  assert.equal(sent.security, '1 to 2 years')
+  assert.equal(sent.source, 'None', 'chosen in its own list')
+  assert.equal(sent.languages, 'JavaScript,Python,SQL')
+  assert.equal(sent.team, 'Often')
   assert.equal(sent.school, 'Example College')
   assert.equal(sent.degree, 'Diploma')
   assert.equal(sent.city, 'Toronto', 'a field saved on blur is saved')

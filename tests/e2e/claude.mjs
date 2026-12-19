@@ -27,10 +27,11 @@ const APPLY = [
   },
   (t) => {
     Object.assign(form, {
-      name: find(t, /"Full name/), email: find(t, /"Email/), country: find(t, /combobox "Country/), sin: find(t, /insurance number/),
+      name: find(t, /"Full name/), email: find(t, /"Email/), confirm: find(t, /email "Confirm your email/), cookies: find(t, /button "Cookie Settings/), country: find(t, /combobox "Country/), sin: find(t, /insurance number/),
       school: find(t, /combobox "School/), degree: find(t, /combobox "Degree/), city: find(t, /"City/), pay: find(t, /"Desired Pay/), mobile: find(t, /"Mobile number \(e\.g\. 506/), grad: find(t, /"Did you graduate/), level: find(t, /combobox "Highest degree/),
       yes: find(t, /radio "Yes"/), sponsorNo: find(t, /button "No"/), why: find(t, /textarea "Why/), news: find(t, /checkbox "Send me/),
       phone: find(t, /tel "Phone number \(e\.g\. 506/), agree: find(t, /checkbox "I agree to the Privacy Policy/),
+      langs: find(t, /combobox "Which programming languages/), security: find(t, /combobox "How much security work/), source: find(t, /combobox "Where did you see/), team: find(t, /radio "Often"/),
       resume: find(t, /file "Resume/), cover: find(t, /file "Cover letter/), attach: find(t, /button "Attach resume/), send: find(t, /button "Submit/)
     })
     return [call('click', { ref: form.attach }), call('upload_document', { ref: form.resume, document: 'resume' })]
@@ -39,6 +40,7 @@ const APPLY = [
     { ref: form.name, value: 'Alex Doe' }, { ref: form.email, value: 'alex@example.com' }, { ref: form.country, value: 'Canada' },
     { ref: form.degree, value: 'Diploma' }, { ref: form.city, value: 'Toronto' }, { ref: form.grad, value: 'No' },
     { ref: form.phone, value: '(506) 234-5678' }, { ref: form.agree, value: 'true' },
+    { ref: form.langs, value: 'JavaScript | Cobol | Python | JavaScript | SQL' }, { ref: form.security, value: 'Plenty' }, { ref: form.source, value: 'None' },
     { ref: form.yes, value: 'true' }, { ref: form.sin, value: '123' }, { ref: form.news, value: 'false' },
     { ref: form.why, value: 'I built two full-stack web apps with Node.js and React, and I want to do that work every day.' }
   ] }),
@@ -51,7 +53,11 @@ const APPLY = [
     all.expect(new RegExp(`${form.phone}: ok`), t, 'an unlabelled phone field is recognized')
     all.expect(new RegExp(`${form.agree}: ok`), t, 'a checkbox labelled "1" is read with its sentence')
     all.expect(/New fields appeared[^]*actively pursuing/, t, 'a follow-up question is noticed')
-    return [call('fill_form', { fields: [{ ref: find(t, /"Are you actively pursuing/), value: 'Yes' }] }), call('click', { ref: form.sponsorNo })]
+    all.expect(new RegExp(`${form.confirm} Confirm your email \\*: Please provide the same email address`), t, 'a second email field marked as wrong is still seen, with its message')
+    all.expect(new RegExp(`${form.security}: FAILED.*Options shown: None \\| 1 to 2 years`), t, 'options inside web components are read')
+    all.expect(new RegExp(`${form.langs}: ok, now "JavaScript, Python, JavaScript, SQL \\(not chosen: No single match for "Cobol"`), t, 'every choice that is offered is made')
+    all.expect(new RegExp(`${form.source}: ok, now "None"`), t, 'a dropdown is not mixed up with one left open')
+    return [call('fill_form', { fields: [{ ref: form.security, value: '1 to 2 years' }, { ref: form.team, value: 'true' }, { ref: find(t, /"Are you actively pursuing/), value: 'Yes' }, { ref: form.confirm, value: 'alex@example.com' }] }), call('click', { ref: form.sponsorNo })]
   },
   (t, all) => {
     all.expect(/Only the candidate/, t, 'Yes/No buttons follow the same rule')

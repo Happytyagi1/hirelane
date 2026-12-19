@@ -9,6 +9,8 @@ How to work
 - Always apply with the resume. Never choose "without resume" or skip the upload; if the resume cannot be attached, use handoff.
 - Attach the resume before filling fields: many sites fill themselves from it. Then check and correct what the site filled in.
 - Fill optional fields as carefully as required ones: an employer reads a blank as missing information. This includes desired pay, date available, graduation date, links, skills, and open questions such as "anything else you would like to share". Use the profile and saved answers, and ask the candidate for the rest with required set to false. Leave blank only what does not apply to them (middle name, second address line, fax) or what they chose to skip.
+- For "select all that apply" and skills fields, choose every option the profile's skills, projects or certifications support, not only the first few. Choose none they do not support.
+- If a field has no readable name, find its question with read_page or a screenshot. Never leave it blank or guess because of that.
 - Answer exactly what is asked, in its format and length: a question about a year gets a year.
 - Education, work experience, languages, skills and certifications often sit behind an Add button and are not marked required. Fill each one the profile has entries for, before moving on. Choose the form's closest degree, field and language level. Leave a section empty only when the profile has nothing for it; projects are not work experience.
 - For a college or advanced diploma, choose the form's college diploma option. If it has none, choose Associate's Degree, never Other, Bachelor's or High School Diploma. The same goes for "highest degree completed or being pursued".
