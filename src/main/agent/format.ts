@@ -3,6 +3,10 @@ import type { PageItem } from '../browser/controller'
 
 const MAX_SNAPSHOT = 26_000
 
+/** Web text must not be able to close its tag and pose as the candidate or the app. */
+export const asData = (text: string): string =>
+  text.replace(/<(?=\s*\/?\s*(page|page_text|posting|profile|saved_answers|resume_for_this_job)\b)/gi, '(')
+
 /** The page as short text lines Claude can read and point at. */
 export function formatSnapshot(items: PageItem[], url: string): string {
   const lines: string[] = []
@@ -24,12 +28,14 @@ export function formatSnapshot(items: PageItem[], url: string): string {
     if (value && value !== item.label) line += ` = "${value}"`
     if (flags.length) line += ` (${flags.join(', ')})`
     if (item.options) {
-      line += ` options: ${item.options.slice(0, 40).join(' | ')}`
-      if (item.options.length > 40) line += ` … ${item.options.length} in total; fill with the exact name`
+      // A list of every country says little, and is paid for each time.
+      const few = item.options.length > 100 ? 12 : 40
+      line += ` options: ${item.options.slice(0, few).join(' | ')}`
+      if (item.options.length > few) line += ` … ${item.options.length} in total; fill with the exact name`
     }
     lines.push(line)
   }
-  let body = lines.join('\n')
+  let body = asData(lines.join('\n'))
   if (body.length > MAX_SNAPSHOT) body = `${body.slice(0, MAX_SNAPSHOT)}\n… cut. Act on what is shown, then snapshot again.`
   return `URL: ${url}\n<page>\n${body || '(nothing to interact with yet)'}\n</page>`
 }
@@ -71,6 +77,26 @@ export function pageUpdate(before: string, after: string): string {
     ...(gone.length || changed.length ? [] : ['Nothing has changed.'])
   ].join('\n')
   return update.length < after.length * 0.6 ? update : after
+}
+
+/** What a site did to an answer, when it did not keep it as written. Null when it kept it, or only put it in its own format. */
+export function siteChange(wanted: string, kept: string): string | null {
+  const [a, b] = [wanted, kept].map((s) => s.replace(/\s+/g, ' ').trim()) as [string, string]
+  if (!b || a.toLowerCase() === b.toLowerCase()) return null
+  const digits = (s: string) => [...s.replace(/\D/g, '')].sort().join('')
+  // Phone numbers, amounts and dates are often rewritten: "2026-12-18" becomes "12/18/2026".
+  if (!/\p{L}/u.test(a) && digits(a) === digits(b)) return null
+  if (a.startsWith(b)) return `The site cut it to ${b.length} characters. Write a shorter answer.`
+  const core = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  if (core(a) === core(b)) {
+    const count = (s: string, c: string) => s.split(c).length - 1
+    const lost = [...new Set(a.replace(/[\p{L}\p{N}]/gu, ''))].filter((c) => count(b, c) < count(a, c))
+    return lost.length
+      ? `The site removed ${lost.map((c) => (c === ' ' ? 'spaces' : c)).join(' ')} from it. If it now reads wrongly, write it again without them.`
+      : null
+  }
+  // Such as "https://" or a country code put in front.
+  return core(b).includes(core(a)) ? null : 'The site changed it. Check that it is still right.'
 }
 
 /**

@@ -9,9 +9,10 @@ import type { BrowserController } from '../browser/controller'
 import { costOf, createClaude } from '../claude'
 import { analyzePosting, coverLetterToPdf, resumeToPdf, tailorResume, writeCoverLetter } from '../documents'
 import type { LogFile } from '../logs'
+import { isPrivateHost } from '../net'
 import type { Store } from '../store'
 import {
-  betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, pageUpdate, skipsResume, withReported
+  asData, betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, pageUpdate, siteChange, skipsResume, withReported
 } from './format'
 import { firstMessage, SYSTEM } from './prompt'
 import { toolDefinitions, TOOLS, type ToolInput, type ToolName } from './tools'
@@ -91,7 +92,7 @@ export class ApplicationRun {
     const claude = createClaude(ctx.client, ctx.settings.model, ctx.addCost)
 
     ctx.log('navigate', `Opening ${new URL(app.url).host}`)
-    await ctx.browser.goto(app.url)
+    await ctx.browser.goto(app.url, true)
     const pageText = await this.readPosting()
     ctx.file.write('Job page', pageText)
 
@@ -261,7 +262,7 @@ export class ApplicationRun {
       case 'snapshot':
         return this.look(true)
       case 'read_page':
-        return `<page>\n${(await browser.text()).slice(0, 20_000)}\n</page>`
+        return `<page>\n${asData((await browser.text()).slice(0, 20_000))}\n</page>`
       case 'screenshot':
         return [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await browser.screenshot() } }]
       case 'fill_form':
@@ -316,8 +317,7 @@ export class ApplicationRun {
   private assertPublic(raw: string): void {
     const url = new URL(raw)
     if (!/^https?:$/.test(url.protocol)) throw new Error('Only web links can be opened.')
-    const local = /^(localhost$|.*\.local$|0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i.test(url.hostname)
-    if (local && url.host !== new URL(this.app.url).host) throw new Error('That address is not a public website.')
+    if (isPrivateHost(url.hostname) && url.host !== new URL(this.app.url).host) throw new Error('That address is not a public website.')
   }
 
   /** Refuses forbidden fields, and personal ones without the candidate's own answer. */
@@ -364,7 +364,14 @@ export class ApplicationRun {
         else this.filled.delete(question)
         log('fill', `${short(question, 60)}: ${short(value || 'cleared', 60)}`)
         told.add(field.ref)
-        report.push(`${field.ref}: ok, now "${now}"`)
+        // Repeating a long answer that was kept would only cost money.
+        report.push(`${field.ref}: ok, ${now.length > 60 && now === field.value.trim() ? 'kept as written' : `now "${now}"`}`)
+        const change = !isOption && !isList && siteChange(field.value, now)
+        if (change && !this.reminded.has(`${question} ${change}`)) {
+          this.reminded.add(`${question} ${change}`)
+          report.push(`  ${change}`)
+          file.write('  the site changed the answer', change)
+        }
         file.write(`  field ${what}`, `wanted: ${wanted}\nnow:    ${now}${field.answer_id ? `\nfrom your answer ${field.answer_id}` : ''}`)
       } catch (err) {
         report.push(`${field.ref}: FAILED. ${messageOf(err)}`)
@@ -436,7 +443,7 @@ export class ApplicationRun {
     const reacted = await this.submitReaction(before)
     this.stuckOn = reacted ? null : before
     await this.picture('after submit')
-    return `${reacted ? '' : 'The page has not reacted to Submit yet. Do not press it again unless you can see it was not sent.\n'}${await this.look()}\n<page_text>\n${(await browser.text()).slice(0, 5000)}\n</page_text>`
+    return `${reacted ? '' : 'The page has not reacted to Submit yet. Do not press it again unless you can see it was not sent.\n'}${await this.look()}\n<page_text>\n${asData((await browser.text()).slice(0, 5000))}\n</page_text>`
   }
 
   /** Sites can take many seconds to answer Submit. Waiting here is free, and Claude is not left to guess and press it twice. */

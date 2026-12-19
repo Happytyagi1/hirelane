@@ -45,6 +45,8 @@ const form = page('Application form', `
   <div><p>Mobile number</p><div><input id="mobile" type="text" placeholder="506-234-5678"></div></div>
   <label for="pay">Desired Pay</label><input id="pay" type="text">
   <label for="sin">Social insurance number</label><input id="sin" type="text">
+  <div><span class="wrap"><div><button type="button">Change country, selected Canada (+1)</button><input type="tel" name="tel-6" id="tel6" placeholder="506-234-5678"></div></span></div>
+  <div><span class="wrap"><label><input type="checkbox" name="condition[]" value="1" id="agree"><span>1</span></label></span><span> I agree to the <a href="/privacy">Privacy Policy</a>.</span></div>
   <label for="why">Why do you want this role? *</label><textarea id="why"></textarea>
   <label><input type="checkbox" id="news" checked> Send me marketing emails</label>
   <p id="error" role="alert" class="error"></p>
@@ -53,6 +55,7 @@ const form = page('Application form', `
     const $ = (id) => document.getElementById(id)
     const state = { news: true }            // like React: only events change it
     for (const id of ['name', 'email', 'sin', 'why']) $(id).addEventListener('input', (e) => { state[id] = e.target.value })
+    $('why').addEventListener('blur', () => { $('why').value = state.why = $('why').value.replace(/[-']/g, '') })
     $('news').addEventListener('change', (e) => { state.news = e.target.checked })
     document.querySelectorAll('[name=auth]').forEach((r) => r.addEventListener('change', () => { state.auth = r.value }))
     document.querySelectorAll('[data-sponsor]').forEach((b) => b.addEventListener('click', () => {
@@ -145,6 +148,7 @@ export async function startSite() {
     if (path.startsWith('/jobs/closed')) return html(page('Closed', '<h1>This job is no longer accepting applications</h1>'))
     // Drawn late by script, as single-page sites do.
     if (path.startsWith('/jobs/slow')) return html(`<body><script>setTimeout(() => { document.body.innerHTML = ${JSON.stringify(posting)} }, 1500)</script>`)
+    if (path === '/jobs/inside') { res.statusCode = 302; return res.setHeader('location', `http://localhost:${server.address().port}/jobs/closed/inside`).end() }
     if (path === '/jobs/empty') return html('<body></body>')
     // localhost and 127.0.0.1 are different sites to Chromium, so the frame is cross-origin.
     if (path === '/apply') return html(page('Apply', `<h1>Careers</h1><iframe src="http://127.0.0.1:${server.address().port}/form"></iframe>`))

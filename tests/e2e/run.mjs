@@ -20,7 +20,7 @@ const site = await startSite()
 const claude = await startClaude(profile)
 // HIRELANE_EXE tests a packaged build instead of the source folder.
 const exe = process.env.HIRELANE_EXE
-const app = spawn(exe ?? electron, ['--remote-debugging-port=0', ...(exe ? [] : [root])], {
+const app = spawn(exe ?? electron, ['--remote-debugging-port=0', '--host-resolver-rules=MAP public.test 127.0.0.1', ...(exe ? [] : [root])], {
   env: { ...process.env, HIRELANE_DATA_DIR: dataDir, ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url, HIRELANE_JOB_SITES: `${site.url}/job-sites?url=` }
 })
 let log = ''
@@ -141,6 +141,11 @@ try {
 
   await api('addLinks', `${site.url}/jobs/empty`)
   await until('the empty page', async () => (await api('listApplications')).some((a) => a.statusNote.startsWith('The page is empty')))
+
+  const outside = site.url.replace('localhost', 'public.test')
+  await api('addLinks', `${outside}/jobs/inside`)
+  const kept = await until('the blocked redirect', async () => (await api('listApplications')).find((a) => a.url.startsWith(outside) && a.status === 'failed'))
+  assert.match(kept.statusNote, /did not load \(ERR_BLOCKED_BY_CLIENT\)/, 'a website cannot lead into the home network')
 
   await api('addLinks', `${site.url}/jobs/slow`)
   await until('a new run', async () => (await api('getRunState')).activeApplicationId)

@@ -3,6 +3,7 @@ import { basename } from 'node:path'
 import { session, shell, WebContentsView, type BrowserWindow, type WebFrameMain } from 'electron'
 import type { Rect } from '@shared/api'
 import type { BrowserState } from '@shared/types'
+import { isPrivateHost } from '../net'
 import pageScript from './page.js?raw'
 
 export interface PageItem {
@@ -27,12 +28,20 @@ export class BrowserController {
   readonly view: WebContentsView
   private frames = new Map<string, WebFrameMain>()
   private frameIds = new Map<string, string>()
+  /** Only when the user's own link is on this computer or network. */
+  private privateAllowed = false
 
   constructor(private window: BrowserWindow, private onState: (state: BrowserState) => void) {
     const ses = session.fromPartition('persist:apply')
     // Some job sites refuse unknown browsers, so present as the Chromium this is.
     ses.setUserAgent(ses.getUserAgent().replace(/\s(hirelane|Electron)\/\S+/gi, ''))
     ses.setPermissionRequestHandler((_wc, _permission, allow) => allow(false))
+    ses.setPermissionCheckHandler(() => false)
+    // A job page must not reach the router or other devices at home, not even by a redirect.
+    ses.webRequest.onBeforeRequest((details, reply) => {
+      const inside = /^(http|ws)s?:/.test(details.url) && isPrivateHost(new URL(details.url).hostname)
+      reply({ cancel: inside && !this.privateAllowed })
+    })
     ses.on('will-download', (event) => event.preventDefault())
 
     this.view = new WebContentsView({
@@ -85,8 +94,10 @@ export class BrowserController {
     if (action === 'external' && isWeb(this.wc.getURL())) void shell.openExternal(this.wc.getURL())
   }
 
-  async goto(url: string): Promise<void> {
+  /** `chosen` marks a link the user gave, as opposed to one found on a page. */
+  async goto(url: string, chosen = false): Promise<void> {
     if (!isWeb(url)) throw new Error('Only http and https links can be opened.')
+    if (chosen) this.privateAllowed = isPrivateHost(new URL(url).hostname)
     try {
       await this.wc.loadURL(url)
     } catch (err) {

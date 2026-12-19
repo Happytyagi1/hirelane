@@ -17,8 +17,10 @@ export function skillKey(skill: string): string {
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Does the text name this technology, in any common spelling? */
-export function mentionsSkill(text: string, skill: string): boolean {
+const patterns = new Map<string, RegExp[]>()
+
+/** Every common spelling of a technology. */
+function patternsOf(skill: string): RegExp[] {
   const key = skillKey(skill)
   const aliases = Object.keys(ALIASES).filter((a) => ALIASES[a] === key)
   // "Go", "C" and "R" are also ordinary words or letters, so their case matters.
@@ -26,12 +28,23 @@ export function mentionsSkill(text: string, skill: string): boolean {
   const spellings = short
     ? [skill, ...(ALIASES[skill.toLowerCase()] ? [key] : []), ...aliases.filter((a) => a.length > 2)]
     : [skill, skill.replace(/[\s.]?js$/i, ''), key, ...aliases]
-  return spellings.some((spelling) => {
+  return spellings.flatMap((spelling) => {
     const parts = spelling.split(/[\s.\-/]+/).filter(Boolean).map(escapeRegExp)
-    if (!parts.length) return false
+    if (!parts.length) return []
     const flags = spelling.length <= 2 && short ? 'u' : 'iu'
-    return new RegExp(`(?<![\\p{L}\\p{N}+#])${parts.join('[\\s.\\-/]*')}(?:s|\\.?js)?(?![\\p{L}\\p{N}+#])`, flags).test(text)
+    return [new RegExp(`(?<![\\p{L}\\p{N}+#])${parts.join('[\\s.\\-/]*')}(?:s|\\.?js)?(?![\\p{L}\\p{N}+#])`, flags)]
   })
+}
+
+/** Does the text name this technology, in any common spelling? */
+export function mentionsSkill(text: string, skill: string): boolean {
+  let known = patterns.get(skill)
+  if (!known) {
+    // Postings bring new names all the time, so the memory is limited.
+    if (patterns.size > 2000) patterns.clear()
+    patterns.set(skill, known = patternsOf(skill))
+  }
+  return known.some((pattern) => pattern.test(text))
 }
 
 const NOT_TECHNICAL = [

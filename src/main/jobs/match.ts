@@ -115,8 +115,12 @@ export interface Verdict {
   remote: boolean
 }
 
+/** The skills to look for in postings. */
+export const skillNames = (profile: Profile): string[] =>
+  [...new Set(profileSkills(profile).map((s) => s.replace(/\s*\(.*\)/, '').trim()).filter(Boolean))]
+
 /** Scores a job against the profile, from 0 to 100. Null when it is not an early-career software, data or related job. */
-export function judge(job: RawJob, profile: Profile, now = Date.now()): Verdict | null {
+export function judge(job: RawJob, profile: Profile, now = Date.now(), names = skillNames(profile)): Verdict | null {
   const field = fieldOf(job.title)
   if (!field) return null
   const level = levelOf(job.title, job.text)
@@ -124,7 +128,6 @@ export function judge(job: RawJob, profile: Profile, now = Date.now()): Verdict 
   const canada = job.canada || inCanada(job.location)
   const province = canada ? provinceOf(job.location) : null
 
-  const names = [...new Set(profileSkills(profile).map((s) => s.replace(/\s*\(.*\)/, '').trim()).filter(Boolean))]
   const skills = names.filter((s) => mentionsSkill(`${job.title}\n${job.text}`, s))
 
   let score = field === 'tech' ? 20 : 35

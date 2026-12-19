@@ -1,3 +1,4 @@
+import { asData } from './format'
 import type { JobPosting, Profile, ResumeContent, SavedAnswer } from '@shared/types'
 
 export const SYSTEM = `You fill in job applications for one candidate, in a live browser they are watching. Your goal is a complete, truthful, submitted application with as little of their time as possible.
@@ -82,9 +83,9 @@ ${saved || 'None yet.'}
 </saved_answers>
 
 <posting url="${url.replace(/"/g, '%22')}">
-${posting.title} at ${posting.company}${posting.location ? `, ${posting.location}` : ''}
+${asData(`${posting.title} at ${posting.company}${posting.location ? `, ${posting.location}` : ''}`)}
 Cover letter required by the posting: ${posting.coverLetterRequired ? 'yes' : 'no'}
-${posting.description.slice(0, 8000)}
+${asData(posting.description.slice(0, 8000))}
 </posting>
 ${submitClicked ? RETRY_NOTE : ''}
 The browser is open on the page below.

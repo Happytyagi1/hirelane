@@ -15,6 +15,9 @@ import type { JobFinder } from './jobs/finder'
 import type { Logs } from './logs'
 import type { Store } from './store'
 
+/** A copied password does not stay on the clipboard. */
+const CLIPBOARD_MS = 60_000
+
 interface Deps {
   window: BrowserWindow
   store: Store
@@ -165,7 +168,10 @@ export function registerApi(deps: Deps): void {
     copyLoginPassword: async (host) => {
       const secret = store.loginSecret(host)
       if (!secret) throw new Error('No password is saved for this site.')
-      clipboard.writeText(decrypt(secret))
+      const password = decrypt(secret)
+      await clipboard.writeText(password)
+      const forget = async () => { if (await clipboard.readText() === password) await clipboard.writeText('') }
+      setTimeout(() => void forget().catch(() => {}), CLIPBOARD_MS)
     },
     deleteLogin: async (host) => store.deleteLogin(host),
     openExternal: async (url) => {

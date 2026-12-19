@@ -1,3 +1,4 @@
+import { isWebLink } from '../net'
 import { EMPLOYERS, readBoard } from './boards'
 import { decodeHtml, plainText, type Fetcher } from './fetcher'
 import { fieldOf, inCanada, type RawJob } from './match'
@@ -7,7 +8,7 @@ const HOUR = 3_600_000
 
 /** Sites that repost jobs. A link there is not the employer's own page. */
 const REPOSTS = /(^|\.)(indeed|linkedin|simplyhired|ziprecruiter|glassdoor|talent|monster|jooble|jobillico|careerbeacon|workopolis|neuvoo|adzuna|agcareers|jobbank\.gc|careerjet|eluta|jobboom|jobs\.ca)\b/i
-export const isRepost = (url: string): boolean => REPOSTS.test(new URL(url).hostname)
+export const isRepost = (url: string): boolean => !isWebLink(url) || REPOSTS.test(new URL(url).hostname)
 
 export interface Source {
   name: string
@@ -112,7 +113,8 @@ export function parseJobBank(feed: string): RawJob[] {
     const url = pick(/<link[^>]*href="([^"]+)"/)
     const title = pick(/<title[^>]*>(?:<!\[CDATA\[)?([^]*?)(?:\]\]>)?<\/title>/)
     const posted = Date.parse(pick(/<updated>([^<]+)</))
-    if (!url || !title) return []
+    // The posting is fetched later, so only Job Bank's own links count.
+    if (!title || !isWebLink(url) || !/(^|\.)jobbank\.gc\.ca$/.test(new URL(url).hostname)) return []
     return [{
       url, title: title[0]!.toUpperCase() + title.slice(1), company: pick(/Employer:<\/strong>\s*([^<\]]+)/),
       location: pick(/Location:<\/strong>\s*([^<\]]+)/).replace(/\s*\((\w\w)\)/, ', $1'), canada: true,
@@ -124,10 +126,11 @@ export function parseJobBank(feed: string): RawJob[] {
 /** Reads the posting itself: the requirements, and the site it came from. */
 export function parseJobBankPosting(job: RawJob, html: string): RawJob {
   const link = /<a\b(?=[^>]*id="externalJobLink")[^>]*href="([^"]+)"/.exec(html)?.[1]
-  const url = link ? decodeHtml(link) : job.url
+  const found = decodeHtml(link ?? '')
+  const url = isWebLink(found) ? found : job.url
   return {
-    ...job, url, direct: !!link && !isRepost(url), text: plainText(/<main\b[^]*?<\/main>/.exec(html)?.[0] ?? '').slice(0, 8000),
-    source: link && /(^|\.)indeed\./.test(new URL(url).hostname) ? 'Indeed, through Job Bank' : job.source
+    ...job, url, direct: url === found && !isRepost(url), text: plainText(/<main\b[^]*?<\/main>/.exec(html)?.[0] ?? '').slice(0, 8000),
+    source: /(^|\.)indeed\./.test(new URL(url).hostname) ? 'Indeed, through Job Bank' : job.source
   }
 }
 

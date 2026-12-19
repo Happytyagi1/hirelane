@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeTheme, Notification, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, Notification, session, shell } from 'electron'
 import type { ApiEvents } from '@shared/api'
 import { BrowserController } from './browser/controller'
 import { EmailSync } from './email-sync'
@@ -55,6 +55,8 @@ function attention(title: string, needsKeyboard: boolean): void {
 }
 
 async function start(): Promise<void> {
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, allow) => allow(false))
+  session.defaultSession.setPermissionCheckHandler(() => false)
   const userData = app.getPath('userData')
   const documentsDir = join(userData, 'documents')
   mkdirSync(documentsDir, { recursive: true })

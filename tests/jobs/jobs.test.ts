@@ -142,7 +142,8 @@ describe('the search', () => {
     const simplify = ['One', 'Two', 'Three'].map((name, i) => ({
       active: true, title: 'Software Engineer, New Grad', company_name: name, url: `https://${name}.test/jobs/${i}`, locations: ['Toronto, ON, Canada'], date_posted: Date.now() / 1000 - 3600
     }))
-    const fetcher = new FakeFetcher({ 'https://raw.githubusercontent.com/SimplifyJobs': simplify })
+    const broken = [{ ...simplify[0], company_name: 'Broken', url: 'https://' }, { ...simplify[0], company_name: 'Script', url: 'javascript:alert(1)' }]
+    const fetcher = new FakeFetcher({ 'https://raw.githubusercontent.com/SimplifyJobs': [...broken, ...simplify] })
     const store = new Store(':memory:', () => 14)
     const applied = store.addApplication('https://one.test/jobs/0')
     const finder = new JobFinder(store, () => profile, fetcher, new Logs(dir), 0)

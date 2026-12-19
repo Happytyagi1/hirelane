@@ -111,9 +111,30 @@
   }
   // Such as "506-234-5678" or "you@mail.com": an example of an answer, not the question.
   const isExample = (text) => /\d{2}|@|https?:/.test(text) || !/\p{L}{2}/u.test(text)
+  // Names made for the site's own code, such as "tel-6", "input_3" or "1".
+  const isCodeName = (text) => !/\p{L}{2}/u.test(text) || /^(tel|text|textarea|email|url|number|date|menu|checkbox|radio|file|input|field|select|question|item|entry|control|answer|acceptance)?[-_.[\]\d]*$/i.test(text)
+  const AUTOFILL = {
+    name: 'Full name', 'given-name': 'First name', 'family-name': 'Last name', email: 'Email', tel: 'Phone number', 'tel-national': 'Phone number',
+    'street-address': 'Street address', 'address-line1': 'Street address', 'address-level2': 'City', 'address-level1': 'Province or state',
+    'postal-code': 'Postal code', country: 'Country', 'country-name': 'Country', organization: 'Company', url: 'Website'
+  }
+  const BY_TYPE = { tel: 'Phone number', email: 'Email', url: 'Website', date: 'Date' }
+  const meaning = (el) => AUTOFILL[clean(el.getAttribute('autocomplete')).toLowerCase().split(' ').pop()] || BY_TYPE[el.type] || ''
+  // The sentence a checkbox belongs to, when its own label does not say.
+  const sentenceAround = (el) => {
+    const own = ownLabel(el)
+    for (let node = el.parentElement, i = 0; node && i < 6 && node.tagName !== 'FORM' && node !== document.body; i++, node = node.parentElement) {
+      if (node.querySelectorAll('input:not([type=hidden]), select, textarea, button').length > 1) return ''
+      let text = clean(node.innerText)
+      if (own && text.startsWith(own)) text = clean(text.slice(own.length))
+      if (text && !isCodeName(text)) return text.length <= 400 ? text : ''
+    }
+    return ''
+  }
   const labelOf = (el) => {
     const own = ownLabel(el)
-    if (own) return own
+    const isBox = isCheck(el) && el.type !== 'radio' && el.getAttribute('role') !== 'radio'
+    if (own) return (isBox && isCodeName(own) && sentenceAround(el)) || own
     if (isPopupButton(el)) return groupOf(el)
     if (['BUTTON', 'A'].includes(el.tagName) || ['button', 'link', 'option', 'tab'].includes(el.getAttribute('role'))) {
       return clean(el.innerText) || clean(el.title) || clean(el.querySelector('img')?.alt)
@@ -123,12 +144,13 @@
     if (near) return near
     const example = clean(el.placeholder)
     if (example && !isExample(example)) return example
-    const best = textBefore(el) || clean(el.title) || clean(el.name)
+    const name = clean(el.name)
+    const best = (isBox && sentenceAround(el)) || textBefore(el) || clean(el.title) || (isCodeName(name) ? '' : name) || meaning(el) || name
     return best ? `${best}${example ? ` (e.g. ${example})` : ''}` : example
   }
 
   const required = (el) =>
-    el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(ownLabel(el) || nearbyQuestion(el)) ||
+    el.required || el.getAttribute('aria-required') === 'true' || !!el.closest('.wpcf7-validates-as-required') || /\*\s*$/.test(ownLabel(el) || nearbyQuestion(el)) ||
     (isPopupButton(el) && /required$/i.test(el.getAttribute('aria-label') || ''))
   const checked = (el) => (el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true')
   const valueOf = (el) => {
@@ -382,6 +404,8 @@
       return now || value
     }
     if (!isText(el)) throw new Error('That element cannot be filled. Use click.')
+    // Only typing by hand respects the limit, so the site would reject the whole form later.
+    if (el.maxLength > 0 && value.length > el.maxLength) throw new Error(`This field takes at most ${el.maxLength} characters and yours has ${value.length}. Write a shorter one.`)
     type(el, value)
     leave(el)
     await sleep(40)
