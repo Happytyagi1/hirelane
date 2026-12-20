@@ -25,6 +25,15 @@ const APPLY = [
     all.expect(/not a public website/, t, 'private addresses are refused')
     return call('snapshot')
   },
+  (t) => call('upload_document', { ref: find(t, /file "Resume/), document: 'resume' }),
+  (t, all) => {
+    all.expect(/also has a place for a cover letter/, t, 'a cover letter is asked for as soon as the resume is attached')
+    return call('go_to', { url: /^URL: (\S+)/m.exec(t)[1] })
+  },
+  (t, all) => {
+    all.expect(/no longer has the resume/, t, 'a page that was loaded again is known to have lost the resume')
+    return call('snapshot')
+  },
   (t) => {
     Object.assign(form, {
       name: find(t, /"Full name/), email: find(t, /"Email/), confirm: find(t, /email "Confirm your email/), cookies: find(t, /button "Cookie Settings/), country: find(t, /combobox "Country/), sin: find(t, /insurance number/),

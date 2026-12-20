@@ -7,7 +7,7 @@ vi.mock('electron', () => ({}))
 
 import { isPrivateHost, isWebLink } from '../src/main/net'
 import {
-  asData, betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, pageUpdate, siteChange, skipsResume, withReported
+  asData, betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
 } from '../src/main/agent/format'
 import { Store, urlKey } from '../src/main/store'
 import { extractLinks, isLinkedIn } from '../src/main/ipc'
@@ -60,6 +60,15 @@ it('notices an empty place for a cover letter', () => {
   expect(offersCoverLetter(item('button', 'Cover letter Alex_Cover_Letter.pdf'))).toBe(false)
   expect(offersCoverLetter(item('link', 'How to write a cover letter'))).toBe(false)
   expect(offersCoverLetter(item('file', 'Resume'))).toBe(false)
+})
+
+it('notices when a page was loaded again and has lost its files', () => {
+  const page = (ref: string, value = '') => [{ ref, kind: 'file', label: 'Resume', value }]
+  expect(offersResume(page('f2e1'))).toBe(true)
+  expect(offersResume(page('f2e1', 'Alex.pdf'))).toBe(false)
+  expect(offersResume([{ ref: 'f2e1', kind: 'file', label: 'Autofill from resume' }])).toBe(false)
+  expect(pageIsGone('f1e10', page('f1e1'))).toBe(false)
+  expect(pageIsGone('f1e10', page('f11e1'))).toBe(true)
 })
 
 it('never continues without a resume', () => {

@@ -170,6 +170,16 @@ export function offersCoverLetter(items: PageItem[]): boolean {
   return places.length > 0 && !places.some((i) => (i.kind !== 'button' && i.value) || /\.(pdf|docx?|txt|rtf)\b/i.test(i.label))
 }
 
+/** Whether the page has a file field for a resume that is still empty. */
+export const offersResume = (items: PageItem[]): boolean => items.some((i) =>
+  i.ref && i.kind === 'file' && !i.value && !i.disabled && /resume|résumé|\bcv\b/i.test(`${i.group ?? ''} ${i.label}`) && !/auto-?fill|parse/i.test(i.label))
+
+/** Whether the page an element was on is no longer there, because it was loaded again or left. */
+export const pageIsGone = (ref: string, items: PageItem[]): boolean => {
+  const page = ref.split('e')[0]
+  return !items.some((i) => i.ref?.split('e')[0] === page)
+}
+
 /** Buttons that start or continue an application with no resume. */
 export const skipsResume = (label: string): boolean =>
   /\b(without|no|skip)( (a|my|the|your|adding|attaching|uploading))*( a| my| your)? (resume|résumé|cv)\b|(resume|résumé|cv) later\b/i.test(label)

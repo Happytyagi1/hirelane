@@ -5,14 +5,14 @@ import Anthropic from '@anthropic-ai/sdk'
 import type {
   ActivityKind, Application, CoverLetterContent, InputRequest, InputResponse, JobPosting, Profile, Settings
 } from '@shared/types'
-import type { BrowserController } from '../browser/controller'
+import type { PageItem, BrowserController } from '../browser/controller'
 import { costOf, createClaude } from '../claude'
 import { analyzePosting, coverLetterToPdf, resumeToPdf, tailorResume, writeCoverLetter } from '../documents'
 import type { LogFile } from '../logs'
 import { isPrivateHost } from '../net'
 import type { Store } from '../store'
 import {
-  asData, betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, pageContains, pageUpdate, siteChange, skipsResume, withReported
+  asData, betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
 } from './format'
 import { firstMessage, SYSTEM } from './prompt'
 import { toolDefinitions, TOOLS, type ToolInput, type ToolName } from './tools'
@@ -81,6 +81,8 @@ export class ApplicationRun {
   private stuckOn: string | null = null
   /** The dropdown opened last by a click, so its options can be checked like a filled field. */
   private openList = ''
+  /** Where each document was attached, and its file name. */
+  private attached = new Map<'resume' | 'cover_letter', { ref: string; name: string }>()
   private resume: 'missing' | 'reported' | 'settled' = 'missing'
   /** What Claude was already told is missing. Each gap is pointed out once. */
   private reminded = new Set<string>()
@@ -153,7 +155,27 @@ export class ApplicationRun {
     const page = formatSnapshot(items, this.ctx.browser.state().url)
     const before = this.seen
     this.seen = page
-    return whole || !before ? page : pageUpdate(before, page)
+    const lost = await this.lostDocuments(items)
+    return `${lost ? `${lost}\n` : ''}${whole || !before ? page : pageUpdate(before, page)}`
+  }
+
+  /** A form that was loaded again has dropped its files, however sure we were that they are attached. */
+  private async lostDocuments(items: PageItem[]): Promise<string> {
+    const gone = [...this.attached].filter(([kind, { ref }]) =>
+      pageIsGone(ref, items) && (kind === 'resume' ? offersResume(items) : offersCoverLetter(items)))
+    if (!gone.length) return ''
+    const text = await this.ctx.browser.text()
+    const lost = gone.filter(([, { name }]) => !text.includes(name)).map(([kind]) => kind)
+    if (!lost.length) return ''
+    for (const kind of lost) {
+      this.attached.delete(kind)
+      this.filled.delete(kind === 'resume' ? 'Resume' : 'Cover letter')
+      if (kind === 'resume') this.resume = 'missing'
+      else this.reminded.delete('cover letter')
+    }
+    const names = lost.map((k) => k.replace('_', ' ')).join(' and the ')
+    this.ctx.file.write('The page no longer has the document', names)
+    return `The form is a new page and no longer has the ${names}. Attach ${lost.length > 1 ? 'both' : 'it'} again, and check that the other fields are still filled.`
   }
 
   private async loop(opening: { candidate: string; job: string }): Promise<RunResult> {
@@ -432,6 +454,8 @@ export class ApplicationRun {
     }
 
     const submits = final_submit || looksLikeFinalSubmit(item.label)
+    const lost = submits || movesOn(item.label) ? await this.lostDocuments(await browser.items()) : ''
+    if (lost) throw new Error(`Not pressed. ${lost}`)
     if (submits && this.resume !== 'settled') {
       this.resume = 'reported'
       throw new Error('Not sent: the resume has not been attached in this run. Attach it. If there is no place for it, or it is already attached, use handoff so the candidate can check, then submit.')
@@ -510,9 +534,12 @@ export class ApplicationRun {
     if (!path) throw new Error('That document is not available.')
     const name = await browser.upload(ref, path)
     if (isResume) this.resume = 'settled'
+    this.attached.set(document, { ref, name })
     log('upload', isResume ? 'Attached your resume' : 'Attached your cover letter')
     this.filled.set(isResume ? 'Resume' : 'Cover letter', name)
-    return `Attached ${name}.\n${await this.look()}`
+    const page = await this.look()
+    const letterToo = isResume && !this.attached.has('cover_letter') && offersCoverLetter(await browser.items())
+    return `Attached ${name}.${letterToo ? ' This page also has a place for a cover letter. Attach one now.' : ''}\n${page}`
   }
 
   private async letter(): Promise<CoverLetterContent> {
