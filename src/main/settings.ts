@@ -2,7 +2,9 @@ import { safeStorage } from 'electron'
 import type { Settings, SettingsPatch } from '@shared/types'
 import type { Store } from './store'
 
-type Stored = Omit<Settings, 'hasApiKey' | 'hasEmailPassword'>
+import { keyName } from './ai'
+
+type Stored = Omit<Settings, 'hasApiKey' | 'hasClaudeKey' | 'hasGeminiKey' | 'hasEmailPassword'>
 
 const DEFAULTS: Stored = {
   model: 'claude-opus-5-5', reviewBeforeSubmit: false, noResponseDays: 14,
@@ -23,19 +25,27 @@ export class SettingsStore {
   load(): void { this.value = { ...DEFAULTS, ...JSON.parse(this.store().get('settings') ?? '{}') } }
 
   get(): Settings {
-    return { ...this.value, hasApiKey: !!this.secret('apiKey'), hasEmailPassword: !!this.secret('emailPassword') }
+    return {
+      ...this.value, hasApiKey: !!this.aiKey(), hasClaudeKey: !!this.secret('apiKey'), hasGeminiKey: !!this.secret('geminiKey'),
+      hasEmailPassword: !!this.secret('emailPassword')
+    }
   }
 
-  secret(name: 'apiKey' | 'emailPassword'): string | null {
+  /** The key for the selected model's provider. */
+  aiKey(): string | null {
+    return this.secret(keyName(this.value.model))
+  }
+
+  secret(name: 'apiKey' | 'geminiKey' | 'emailPassword'): string | null {
     const saved = this.store().get(`secret:${name}`)
     if (saved) {
       try { return decrypt(Buffer.from(saved, 'base64')) } catch { return null }
     }
-    return name === 'apiKey' ? process.env['ANTHROPIC_API_KEY'] ?? null : null
+    return (name === 'apiKey' ? process.env['ANTHROPIC_API_KEY'] : name === 'geminiKey' ? process.env['GEMINI_API_KEY'] : null) ?? null
   }
 
-  save({ apiKey, emailPassword, ...rest }: SettingsPatch): Settings {
-    for (const [name, value] of Object.entries({ apiKey, emailPassword })) {
+  save({ apiKey, geminiKey, emailPassword, ...rest }: SettingsPatch): Settings {
+    for (const [name, value] of Object.entries({ apiKey, geminiKey, emailPassword })) {
       if (value !== undefined) this.store().set(`secret:${name}`, value.trim() ? encrypt(value.trim()).toString('base64') : null)
     }
     this.value = { ...this.value, ...rest }

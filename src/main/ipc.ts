@@ -1,10 +1,10 @@
 import { copyFile, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import Anthropic from '@anthropic-ai/sdk'
 import { app, clipboard, dialog, ipcMain, nativeTheme, shell, type BrowserWindow } from 'electron'
 import { API_METHODS, type AddLinksResult, type Api } from '@shared/api'
 import { APPLIED_STATUSES, PENDING_STATUSES } from '@shared/types'
 import type { BrowserController } from './browser/controller'
+import { aiClient, providerName } from './ai'
 import { explainClaudeError } from './claude'
 import { baseResume, resumeToPdf } from './documents'
 import type { EmailSync } from './email-sync'
@@ -151,13 +151,14 @@ export function registerApi(deps: Deps): void {
       return saved
     },
     testClaude: async () => {
-      const apiKey = settings.secret('apiKey')
-      if (!apiKey) return { ok: false, message: 'Add your Claude API key first.' }
+      const apiKey = settings.aiKey()
+      const { model: id } = settings.get()
+      if (!apiKey) return { ok: false, message: `Add your ${providerName(id)} API key first.` }
       try {
-        const model = await new Anthropic({ apiKey }).models.retrieve(settings.get().model)
+        const model = await aiClient(id, apiKey).models.retrieve(id)
         return { ok: true, message: `Connected. Using ${model.display_name}.` }
       } catch (err) {
-        return { ok: false, message: explainClaudeError(err) }
+        return { ok: false, message: explainClaudeError(err, providerName(id)) }
       }
     },
     testEmail: async () => email.test(),

@@ -287,7 +287,10 @@ export interface SiteLogin {
 
 export interface Settings {
   model: string
+  /** Whether there is a key for the selected model. */
   hasApiKey: boolean
+  hasClaudeKey: boolean
+  hasGeminiKey: boolean
   reviewBeforeSubmit: boolean
   noResponseDays: number
   emailAddress: string
@@ -298,9 +301,10 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark'
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'hasApiKey' | 'hasEmailPassword'>> & {
+export type SettingsPatch = Partial<Omit<Settings, 'hasApiKey' | 'hasClaudeKey' | 'hasGeminiKey' | 'hasEmailPassword'>> & {
   /** Write-only. Stored encrypted with Windows DPAPI; an empty string removes it. */
   apiKey?: string
+  geminiKey?: string
   emailPassword?: string
 }
 

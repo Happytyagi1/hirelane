@@ -59,7 +59,7 @@ export function LinkBox({ compact }: { compact: boolean }) {
       </div>
       {needsKey && (
         <p className="link-note" role="alert">
-          Add your Claude API key first. <button className="link-btn" onClick={() => go('settings')}>Open settings</button>
+          Add your API key first. <button className="link-btn" onClick={() => go('settings')}>Open settings</button>
         </p>
       )}
       {result && (

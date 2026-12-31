@@ -5,6 +5,7 @@ import type {
 } from '@shared/types'
 import { ApplicationRun } from './agent/runner'
 import type { BrowserController } from './browser/controller'
+import { aiClient, providerName } from './ai'
 import { explainClaudeError } from './claude'
 import { findVerificationCode, type EmailConfig } from './email'
 import type { Logs } from './logs'
@@ -139,12 +140,13 @@ export class Engine {
     deps.onApplications()
     this.push()
 
-    const apiKey = settings.secret('apiKey')
+    const apiKey = settings.aiKey()
+    const who = providerName(model)
     file.hide(apiKey)
     try {
-      if (!apiKey) throw new Error('Add your Claude API key in Settings, then retry.')
+      if (!apiKey) throw new Error(`Add your ${who} API key in Settings, then retry.`)
       const run = new ApplicationRun(store.application(id)!, {
-        client: new Anthropic({ apiKey, maxRetries: 4 }),
+        client: aiClient(model, apiKey, 4),
         settings: settings.get(),
         profile: deps.profile(),
         browser: deps.browser(),
@@ -156,7 +158,7 @@ export class Engine {
         ask: (request) => this.ask(id, { ...request, id: randomUUID(), applicationId: id } as InputRequest, abort.signal),
         addCost: (usd) => {
           this.cost += usd
-          file.write(`Claude cost $${usd.toFixed(4)}, $${this.cost.toFixed(4)} so far`)
+          file.write(`${who} cost $${usd.toFixed(4)}, $${this.cost.toFixed(4)} so far`)
           this.push()
         },
         emailCode: async (hint, since) => {
@@ -171,7 +173,7 @@ export class Engine {
     } catch (err) {
       if (this.closing) return // recoverInterrupted() handles it at the next start
       const stopped = abort.signal.aborted
-      const reason = stopped ? 'Stopped by you' : explainClaudeError(err)
+      const reason = stopped ? 'Stopped by you' : explainClaudeError(err, who)
       store.updateApplication(id, {
         status: stopped ? 'paused' : 'failed',
         statusNote: store.submitWasClicked(id) ? 'May already be sent. Check before retrying.' : reason

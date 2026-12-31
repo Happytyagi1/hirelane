@@ -22,7 +22,9 @@ const PRICES: Record<string, { input: number; output: number; cacheRead: number 
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01 }
 }
 
+/** Gemini is counted as free: its free tier costs nothing, and a paid key is billed by Google. */
 export function costOf(model: string, usage: Anthropic.Usage): number {
+  if (model.startsWith('gemini-')) return 0
   const p = PRICES[model] ?? PRICES['claude-opus-5-5']!
   return (
     usage.input_tokens * p.input +
@@ -33,12 +35,16 @@ export function costOf(model: string, usage: Anthropic.Usage): number {
 }
 
 /** Turn SDK errors into one sentence a person can act on. */
-export function explainClaudeError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return 'Claude rejected the API key. Check it in Settings.'
+export function explainClaudeError(err: unknown, who = 'Claude'): string {
+  if (err instanceof Anthropic.AuthenticationError) return `${who} rejected the API key. Check it in Settings.`
   if (err instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use the selected model.'
-  if (err instanceof Anthropic.RateLimitError) return 'Claude rate limit reached. Wait a minute and retry.'
-  if (err instanceof Anthropic.APIConnectionError) return 'Could not reach Claude. Check your internet connection.'
-  if (err instanceof Anthropic.APIError) return `Claude returned an error: ${err.message}`
+  if (err instanceof Anthropic.RateLimitError) {
+    return who === 'Gemini'
+      ? "Gemini's free limit is used up for now. It resets at midnight Pacific time, or choose a Claude model in Settings."
+      : 'Claude rate limit reached. Wait a minute and retry.'
+  }
+  if (err instanceof Anthropic.APIConnectionError) return `Could not reach ${who}. Check your internet connection.`
+  if (err instanceof Anthropic.APIError) return `${who} returned an error: ${err.message}`
   return err instanceof Error ? err.message : String(err)
 }
 

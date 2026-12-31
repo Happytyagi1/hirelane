@@ -100,7 +100,7 @@ export function FindScreen() {
 
   const apply = async (url: string) => {
     if (!settings?.hasApiKey) {
-      toast.error('Add your Claude API key first.', { label: 'Open settings', run: () => go('settings') })
+      toast.error('Add your API key first.', { label: 'Open settings', run: () => go('settings') })
       return
     }
     setApplying(url)
@@ -117,7 +117,7 @@ export function FindScreen() {
   const status = () => {
     if (loading) return 'Searching job sites. This can take up to a minute.'
     if (!search) return 'The search did not finish.'
-    const missing = search.failed.length ? `Could not reach: ${search.failed.join(', ')}.` : 'Searching is free. Claude is only used when you apply.'
+    const missing = search.failed.length ? `Could not reach: ${search.failed.join(', ')}.` : 'Searching is free. AI is only used when you apply.'
     return `Checked ${formatRelative(search.at).toLowerCase()}. ${missing}`
   }
 

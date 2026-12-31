@@ -17,8 +17,8 @@ export function SetupKeyCard() {
     <div className="setup">
       <KeyRound size={18} aria-hidden />
       <div>
-        <h3>Add your Claude API key</h3>
-        <p>Claude needs it to read postings and fill in forms.</p>
+        <h3>Add your API key</h3>
+        <p>Claude or Gemini needs it to read postings and fill in forms. Gemini has a free tier.</p>
       </div>
       <button className="btn primary" onClick={() => go('settings')}>Open settings</button>
     </div>

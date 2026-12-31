@@ -248,7 +248,7 @@ export class ApplicationRun {
   private async think(messages: Anthropic.Beta.BetaMessageParam[]): Promise<Anthropic.Beta.BetaMessage> {
     const { client, settings, signal } = this.ctx
     // Haiku has neither progress notes nor server-side fallbacks.
-    const full = !settings.model.includes('haiku')
+    const full = settings.model.startsWith('claude-') && !settings.model.includes('haiku')
     for (let attempt = 0; ; attempt++) {
       try {
         const message = await client.beta.messages.stream({

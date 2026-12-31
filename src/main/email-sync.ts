@@ -1,5 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk'
 import type { EmailSyncState, SyncResult, TestResult } from '@shared/types'
+import { aiClient } from './ai'
 import { createClaude } from './claude'
 import { nextStatus, syncMailbox, testConnection, type EmailConfig } from './email'
 import type { SettingsStore } from './settings'
@@ -58,8 +58,9 @@ export class EmailSync {
     this.events.onState(this.state())
     try {
       const { store } = this
-      const apiKey = this.settings.secret('apiKey')
-      const claude = apiKey ? createClaude(new Anthropic({ apiKey }), this.settings.get().model) : null
+      const apiKey = this.settings.aiKey()
+      const { model } = this.settings.get()
+      const claude = apiKey ? createClaude(aiClient(model, apiKey), model) : null
       const startedAt = new Date().toISOString()
       const result = await syncMailbox(config, {
         applications: () => store.applications().filter((a) => a.appliedAt),

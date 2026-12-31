@@ -20,8 +20,11 @@ const site = await startSite()
 const claude = await startClaude(profile)
 // HIRELANE_EXE tests a packaged build instead of the source folder.
 const exe = process.env.HIRELANE_EXE
+// HIRELANE_TEST_AI=gemini runs the same test through Gemini's request format.
+const gemini = process.env.HIRELANE_TEST_AI === 'gemini'
+const keys = gemini ? { GEMINI_API_KEY: 'test-key', GEMINI_BASE_URL: claude.url, ANTHROPIC_API_KEY: '' } : { ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url }
 const app = spawn(exe ?? electron, ['--remote-debugging-port=0', '--host-resolver-rules=MAP public.test 127.0.0.1', ...(exe ? [] : [root])], {
-  env: { ...process.env, HIRELANE_DATA_DIR: dataDir, ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url, HIRELANE_JOB_SITES: `${site.url}/job-sites?url=` }
+  env: { ...process.env, HIRELANE_DATA_DIR: dataDir, ...keys, HIRELANE_JOB_SITES: `${site.url}/job-sites?url=` }
 })
 let log = ''
 const port = await new Promise((done, fail) => {
@@ -84,6 +87,14 @@ try {
     else waiter?.done(result)
   }
   await until('the bridge', () => evaluate('!!window.hirelane && document.querySelector("#root")?.childElementCount > 0'))
+  if (gemini) {
+    await api('saveSettings', { model: 'gemini-3.8-flash' })
+    assert.match((await api('testClaude')).message, /Using Test Gemini/)
+    // The screen read the settings at start; Settings itself would update it.
+    await evaluate('window.beforeReload = true')
+    await send('Page.reload')
+    await until('the reloaded window', () => evaluate('!window.beforeReload && !!window.hirelane && document.querySelector("#root")?.childElementCount > 0').catch(() => false))
+  }
   await screenshot('1-start')
 
   const added = await api('addLinks', `${site.url}/jobs/42?utm_source=x\nnot a link`)
