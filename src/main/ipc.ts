@@ -3,7 +3,6 @@ import { basename, join } from 'node:path'
 import { app, clipboard, dialog, ipcMain, nativeTheme, shell, type BrowserWindow } from 'electron'
 import { API_METHODS, type AddLinksResult, type Api } from '@shared/api'
 import { APPLIED_STATUSES, PENDING_STATUSES } from '@shared/types'
-import type { BrowserController } from './browser/controller'
 import { aiClient, providerName } from './ai'
 import { explainClaudeError } from './claude'
 import { baseResume, resumeToPdf } from './documents'
@@ -24,10 +23,10 @@ interface Deps {
   settings: SettingsStore
   profile: ProfileStore
   engine: Engine
-  browser: BrowserController
   email: EmailSync
   documentsDir: string
   pushApplications(): void
+  pushUpdates(): void
   logs: Logs
   jobs: JobFinder
 }
@@ -52,7 +51,7 @@ export function extractLinks(text: string): { links: string[]; invalid: string[]
 }
 
 export function registerApi(deps: Deps): void {
-  const { window, store, settings, profile, engine, browser, email, logs, jobs, documentsDir, pushApplications } = deps
+  const { window, store, settings, profile, engine, email, logs, jobs, documentsDir, pushApplications, pushUpdates } = deps
 
   const documentPath = (id: string, kind: 'resume' | 'cover'): string => {
     const item = store.application(id)
@@ -65,7 +64,7 @@ export function registerApi(deps: Deps): void {
     if (problem) throw new Error(problem)
   }
   const assertIdle = (id: string) => {
-    if (engine.state().activeApplicationId === id) throw new Error('Stop this application first.')
+    if (engine.isActive(id)) throw new Error('Stop this application first.')
   }
 
   const api: Api = {
@@ -122,16 +121,19 @@ export function registerApi(deps: Deps): void {
     findCompanyPage: async (company, title) => jobs.companyPage(company, title),
 
     getRunState: async () => engine.state(),
-    pauseRun: async () => engine.pause(),
-    resumeRun: async () => engine.resume(),
-    stopRun: async () => engine.stop(),
+    pauseRun: async (lane) => engine.pause(lane),
+    resumeRun: async (lane) => engine.resume(lane),
+    stopRun: async (lane) => engine.stop(lane),
     respond: async (response) => engine.respond(response),
 
-    setBrowserBounds: async (bounds) => browser.setBounds(bounds),
-    browserNavigate: async (action) => browser.control(action),
+    setBrowserBounds: async (bounds, lane) => engine.show(bounds, lane),
+    browserNavigate: async (action, lane) => engine.control(action, lane),
 
     listUpdates: async () => store.updates(),
-    markUpdateRead: async (id) => store.markUpdateRead(id),
+    markUpdateRead: async (id) => {
+      store.markUpdateRead(id)
+      pushUpdates()
+    },
     syncEmail: async () => email.sync(),
     getEmailState: async () => email.state(),
 
@@ -148,6 +150,7 @@ export function registerApi(deps: Deps): void {
       nativeTheme.themeSource = saved.theme
       if (['emailAddress', 'emailPassword', 'imapHost', 'imapPort', 'emailSyncMinutes'].some((k) => k in patch)) email.start()
       if ('noResponseDays' in patch) pushApplications()
+      if (['addKey', 'removeKey', 'model', 'apiKey', 'geminiKey'].some((k) => k in patch)) engine.sync()
       return saved
     },
     testClaude: async () => {

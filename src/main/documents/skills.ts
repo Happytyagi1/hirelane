@@ -83,13 +83,14 @@ export function skillFinder(profile: Profile): (skill: string) => string | undef
   return (skill) => own.find((s) => skillKey(s) === skillKey(skill)) ?? own.find((s) => mentionsSkill(s, skill))
 }
 
-const MAX_GROUPS = 6
-const MAX_ITEMS = 10
-const LINE_CHARS = 92
+const MAX_GROUPS = 8
+/** About one printed line of the skills section. */
+export const LINE_CHARS = 92
+const LINES_PER_GROUP = 2
 
 /**
- * Keeps the skills section compact: the highest scoring groups in their given order,
- * one line each where possible. `isKey` items come first and are not cut for length.
+ * Shows as many of the candidate's skills as fit: up to 8 groups in their given order,
+ * two lines each. `isKey` items come first and are never cut for length.
  */
 export function compactSkills(groups: SkillGroup[], isKey: (skill: string) => boolean): SkillGroup[] {
   const kept = groups.filter((g) => g.items.length)
@@ -99,8 +100,8 @@ export function compactSkills(groups: SkillGroup[], isKey: (skill: string) => bo
     kept.splice(kept.findLastIndex((g) => score(g) === lowest), 1)
   }
   return kept.map(({ group, items }) => {
-    const sorted = [...items].sort((a, b) => Number(isKey(b)) - Number(isKey(a))).slice(0, MAX_ITEMS)
+    const sorted = [...items].sort((a, b) => Number(isKey(b)) - Number(isKey(a)))
     let length = group.length
-    return { group, items: sorted.filter((s) => (length += s.length + 2) <= LINE_CHARS || isKey(s)) }
+    return { group, items: sorted.filter((s) => (length += s.length + 2) <= LINE_CHARS * LINES_PER_GROUP || isKey(s)) }
   })
 }

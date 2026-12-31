@@ -19,7 +19,8 @@ const IDLE_RUN: RunState = {
   holdReason: null,
   request: null,
   browser: { url: '', title: '', loading: false, canGoBack: false, canGoForward: false },
-  costUsd: 0
+  costUsd: 0,
+  lanes: []
 }
 
 const NO_EMAIL: EmailSyncState = { connected: false, syncing: false, lastSyncAt: null, error: null }

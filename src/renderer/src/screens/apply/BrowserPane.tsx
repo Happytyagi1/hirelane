@@ -4,12 +4,12 @@ import type { BrowserState } from '@shared/types'
 import { attempt } from '../../lib/toast'
 import { useBrowserBounds } from './useBrowserBounds'
 
-export function BrowserPane({ browser }: { browser: BrowserState }) {
+export function BrowserPane({ browser, lane }: { browser: BrowserState; lane: string }) {
   const view = useRef<HTMLDivElement>(null)
-  useBrowserBounds(view)
+  useBrowserBounds(view, lane)
 
   const navigate = (action: 'back' | 'forward' | 'reload' | 'external') => () =>
-    void attempt(() => window.hirelane.browserNavigate(action))
+    void attempt(() => window.hirelane.browserNavigate(action, lane))
 
   return (
     <section className="browser" aria-label="Live browser">

@@ -1,5 +1,6 @@
 import type { ResumeContent } from '@shared/types'
 import { ROOMY, type Density } from './html'
+import { LINE_CHARS } from './skills'
 
 /** Roomiest first. Body text never goes below 9.5pt. */
 export const DENSITIES: Density[] = [
@@ -19,6 +20,13 @@ function dropBullet<T extends { bullets: unknown[] }>(items: T[], keep: number):
 
 const dropLast = <T>(items: T[], keep: number): T[] | null => (items.length > keep ? items.slice(0, -1) : null)
 
+/** The last skill of the last group that takes more than one line. */
+function dropWrappedSkill(skills: ResumeContent['skills']): ResumeContent['skills'] | null {
+  const width = (g: ResumeContent['skills'][number]) => g.group.length + g.items.join(', ').length + 2
+  const i = skills.findLastIndex((g) => width(g) > LINE_CHARS && g.items.length > 1)
+  return i < 0 ? null : skills.map((g, n) => (n === i ? { ...g, items: g.items.slice(0, -1) } : g))
+}
+
 /** The same resume without its least important piece, or null when only the essentials are left. */
 export function dropLeastImportant(c: ResumeContent): ResumeContent | null {
   const set = <K extends keyof ResumeContent>(key: K, value: ResumeContent[K] | null): ResumeContent | null =>
@@ -28,6 +36,7 @@ export function dropLeastImportant(c: ResumeContent): ResumeContent | null {
     : null
 
   return set('projects', dropBullet(c.projects, 2)) ??
+    set('skills', dropWrappedSkill(c.skills)) ??
     set('projects', dropLast(c.projects, 3)) ??
     set('experience', dropBullet(c.experience, 2)) ??
     set('education', noCoursework) ??

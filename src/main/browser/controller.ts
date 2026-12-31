@@ -21,6 +21,29 @@ export interface PageItem {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Per browser: whether the user's own link is on this computer or network. */
+const privateAllowed = new Map<number, boolean>()
+let prepared = false
+
+/** All lanes share one session, so sign-ins carry over. Its rules are set once. */
+function prepare(ses: Electron.Session): void {
+  if (prepared) return
+  prepared = true
+  // Some job sites refuse unknown browsers, so present as the Chromium this is.
+  ses.setUserAgent(ses.getUserAgent().replace(/\s(hirelane|Electron)\/\S+/gi, ''))
+  ses.setPermissionRequestHandler((_wc, _permission, allow) => allow(false))
+  ses.setPermissionCheckHandler(() => false)
+  // A job page must not reach the router or other devices at home, not even by a redirect.
+  ses.webRequest.onBeforeRequest((details, reply) => {
+    const inside = /^(http|ws)s?:/.test(details.url) && isPrivateHost(new URL(details.url).hostname)
+    const id = details.webContentsId
+    // Workers have no page of their own: allowed only while some page's own link is private.
+    const allowed = id === undefined ? [...privateAllowed.values()].some(Boolean) : privateAllowed.get(id) === true
+    reply({ cancel: inside && !allowed })
+  })
+  ses.on('will-download', (event) => event.preventDefault())
+}
 const isWeb = (url: string) => /^https?:\/\//i.test(url)
 
 /** The live browser in the Apply screen, and the hands that drive it. */
@@ -28,21 +51,10 @@ export class BrowserController {
   readonly view: WebContentsView
   private frames = new Map<string, WebFrameMain>()
   private frameIds = new Map<string, string>()
-  /** Only when the user's own link is on this computer or network. */
-  private privateAllowed = false
 
   constructor(private window: BrowserWindow, private onState: (state: BrowserState) => void) {
     const ses = session.fromPartition('persist:apply')
-    // Some job sites refuse unknown browsers, so present as the Chromium this is.
-    ses.setUserAgent(ses.getUserAgent().replace(/\s(hirelane|Electron)\/\S+/gi, ''))
-    ses.setPermissionRequestHandler((_wc, _permission, allow) => allow(false))
-    ses.setPermissionCheckHandler(() => false)
-    // A job page must not reach the router or other devices at home, not even by a redirect.
-    ses.webRequest.onBeforeRequest((details, reply) => {
-      const inside = /^(http|ws)s?:/.test(details.url) && isPrivateHost(new URL(details.url).hostname)
-      reply({ cancel: inside && !this.privateAllowed })
-    })
-    ses.on('will-download', (event) => event.preventDefault())
+    prepare(ses)
 
     this.view = new WebContentsView({
       webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
@@ -53,6 +65,7 @@ export class BrowserController {
     window.contentView.addChildView(this.view)
 
     const wc = this.view.webContents
+    privateAllowed.set(wc.id, false)
     wc.setWindowOpenHandler(({ url }) => {
       if (isWeb(url)) void wc.loadURL(url).catch(() => {})
       return { action: 'deny' }
@@ -76,8 +89,10 @@ export class BrowserController {
     }
   }
 
-  setBounds(rect: Rect | null): void {
+  /** `raise` puts this browser above the other lanes' browsers. */
+  setBounds(rect: Rect | null, raise = false): void {
     if (!rect || rect.width < 1 || rect.height < 1) return this.view.setVisible(false)
+    if (raise) this.window.contentView.addChildView(this.view)
     const zoom = this.window.webContents.getZoomFactor()
     this.view.setBounds({
       x: Math.round(rect.x * zoom), y: Math.round(rect.y * zoom),
@@ -97,7 +112,7 @@ export class BrowserController {
   /** `chosen` marks a link the user gave, as opposed to one found on a page. */
   async goto(url: string, chosen = false): Promise<void> {
     if (!isWeb(url)) throw new Error('Only http and https links can be opened.')
-    if (chosen) this.privateAllowed = isPrivateHost(new URL(url).hostname)
+    if (chosen) privateAllowed.set(this.wc.id, isPrivateHost(new URL(url).hostname))
     try {
       await this.wc.loadURL(url)
     } catch (err) {
@@ -228,5 +243,12 @@ export class BrowserController {
 
   clear(): void {
     void this.wc.loadURL('about:blank').catch(() => {})
+  }
+
+  /** For a lane whose key was removed. */
+  destroy(): void {
+    privateAllowed.delete(this.wc.id)
+    if (!this.window.isDestroyed()) this.window.contentView.removeChildView(this.view)
+    this.wc.close()
   }
 }

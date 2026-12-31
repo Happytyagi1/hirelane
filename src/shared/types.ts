@@ -191,7 +191,19 @@ export interface RunState {
   browser: BrowserState
   /** USD spent on the current application, estimated from token usage. */
   costUsd: number
+  /** Every lane. The fields above repeat the one that needs the user, else a busy one. */
+  lanes: LaneState[]
 }
+
+/** One API key and the application it is working on. */
+export interface LaneState extends LaneFields {
+  id: string
+  /** "Key 1", "Key 2"… */
+  name: string
+  model: string
+}
+
+type LaneFields = Omit<RunState, 'lanes'>
 
 // ---------- Finding jobs ----------
 
@@ -291,6 +303,8 @@ export interface Settings {
   hasApiKey: boolean
   hasClaudeKey: boolean
   hasGeminiKey: boolean
+  /** More keys, each applying to one more job at the same time. The keys stay in the main process. */
+  extraKeys: ExtraKey[]
   reviewBeforeSubmit: boolean
   noResponseDays: number
   emailAddress: string
@@ -301,11 +315,19 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark'
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'hasApiKey' | 'hasClaudeKey' | 'hasGeminiKey' | 'hasEmailPassword'>> & {
+export interface ExtraKey {
+  id: string
+  model: string
+}
+
+export type SettingsPatch = Partial<Omit<Settings, 'hasApiKey' | 'hasClaudeKey' | 'hasGeminiKey' | 'hasEmailPassword' | 'extraKeys'>> & {
   /** Write-only. Stored encrypted with Windows DPAPI; an empty string removes it. */
   apiKey?: string
   geminiKey?: string
   emailPassword?: string
+  /** One more key for one more lane. */
+  addKey?: { model: string; key: string }
+  removeKey?: string
 }
 
 export interface TestResult {

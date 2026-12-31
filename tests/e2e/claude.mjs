@@ -221,6 +221,8 @@ export async function startClaude(profile) {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = raw ? JSON.parse(raw) : {}
+    // Slow answers for these jobs, so two lanes are seen working at the same time.
+    if (raw.includes('/jobs/closed/wait')) await new Promise((r) => setTimeout(r, 2500))
     if (req.url.startsWith('/v1beta/')) return gemini(req, res, raw, body)
     if (req.method === 'GET') return res.setHeader('content-type', 'application/json').end(JSON.stringify({ id: 'x', type: 'model', display_name: 'Test Claude' }))
     if (raw.includes('DENIED-KEY')) {

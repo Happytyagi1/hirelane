@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import Anthropic from '@anthropic-ai/sdk'
 import type {
-  ActivityEntry, ActivityKind, BrowserState, InputRequest, InputResponse, Profile, RunState
+  ActivityEntry, ActivityKind, BrowserState, InputRequest, InputResponse, LaneState, Profile, RunState
 } from '@shared/types'
+import type { Rect } from '@shared/api'
 import { ApplicationRun } from './agent/runner'
 import type { BrowserController } from './browser/controller'
 import { aiClient, providerName } from './ai'
@@ -19,7 +20,8 @@ class Stopped extends Error {
 export interface EngineDeps {
   store: Store
   settings: SettingsStore
-  browser(): BrowserController
+  /** A new live browser for a lane; `onState` hears its address and loading changes. */
+  browser(onState: (state: BrowserState) => void): BrowserController
   profile(): Profile
   emailConfig(): EmailConfig | null
   documentsDir: string
@@ -32,11 +34,121 @@ export interface EngineDeps {
   onAttention(title: string, needsKeyboard: boolean): void
 }
 
-/** Works through the queue, one application at a time. */
-export class Engine {
-  browserState: BrowserState = { url: '', title: '', loading: false, canGoBack: false, canGoForward: false }
+const BLANK: BrowserState = { url: '', title: '', loading: false, canGoBack: false, canGoForward: false }
 
-  private activeId: string | null = null
+/**
+ * Works through the queue with one lane per API key, so several applications can run at once.
+ * Each lane has its own browser, pause, question and cost.
+ */
+export class Engine {
+  private lanes: Lane[] = []
+  private closing = false
+  private shown: { rect: Rect | null; lane: string } = { rect: null, lane: 'main' }
+
+  constructor(private deps: EngineDeps) {
+    this.sync(false)
+  }
+
+  /** Match the lanes to the saved keys: a new key starts a lane, a removed one ends its lane. */
+  sync(go = true): void {
+    const wanted = this.deps.settings.lanes()
+    for (const lane of this.lanes) if (!wanted.some((w) => w.id === lane.id)) this.retire(lane)
+    for (const w of wanted) {
+      if (this.lanes.some((l) => l.id === w.id && !l.retired)) continue
+      const lane: Lane = new Lane(this.deps, w.id, () => this.push(), () => this.kick(), () => this.done(lane))
+      this.lanes.push(lane)
+    }
+    const order = wanted.map((w) => w.id)
+    this.lanes.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+    this.place()
+    if (!go) return
+    this.push()
+    this.kick()
+  }
+
+  state(): RunState {
+    const lanes = this.lanes.filter((l) => !l.retired).map((l, i) => l.state(i + 1))
+    // The lane that needs the user, else a busy one, else the first.
+    const focus = lanes.find((l) => l.request) ?? lanes.find((l) => l.activeApplicationId) ?? lanes[0]
+    const { activeApplicationId = null, paused = false, holdReason = null, request = null, browser = BLANK, costUsd = 0 } = focus ?? {}
+    return { activeApplicationId, paused, holdReason, request, browser, costUsd, lanes }
+  }
+
+  push(): void {
+    if (!this.closing) this.deps.onRun(this.state())
+  }
+
+  isActive(id: string): boolean {
+    return this.lanes.some((l) => l.activeId === id)
+  }
+
+  private lane(id?: string): Lane[] {
+    return id ? this.lanes.filter((l) => l.id === id) : this.lanes
+  }
+
+  /** Without a lane, pauses every lane. */
+  pause(laneId?: string): void { for (const l of this.lane(laneId)) l.pause() }
+  resume(laneId?: string): void { for (const l of this.lane(laneId)) l.resume() }
+  /** Adding a link means "go" for every free lane. */
+  start(): void { for (const l of this.lanes) l.start() }
+  stop(laneId?: string): void {
+    const focus = this.state().lanes.find((l) => l.activeApplicationId)?.id
+    for (const l of this.lane(laneId ?? focus)) l.stop()
+  }
+
+  shutdown(): void {
+    this.closing = true
+    for (const l of this.lanes) l.shutdown()
+  }
+
+  respond(response: InputResponse): void {
+    for (const l of this.lanes) l.respond(response)
+  }
+
+  /** Give each free lane the next queued application. */
+  kick(): void {
+    if (this.closing) return
+    for (const l of this.lanes) l.kick()
+  }
+
+  /** The chosen lane's browser goes on top; the others stay underneath, still drawing, so their pictures work. */
+  show(rect: Rect | null, laneId = this.shown.lane): void {
+    this.shown = { rect, lane: laneId }
+    this.place()
+  }
+
+  control(action: 'back' | 'forward' | 'reload' | 'external', laneId = this.shown.lane): void {
+    this.lanes.find((l) => l.id === laneId)?.browser.control(action)
+  }
+
+  private place(): void {
+    const { rect, lane } = this.shown
+    const top = this.lanes.find((l) => l.id === lane && !l.retired) ?? this.lanes[0]
+    for (const l of this.lanes) if (l !== top) l.browser.setBounds(l.retired ? null : rect)
+    top?.browser.setBounds(rect, true)
+  }
+
+  private retire(lane: Lane): void {
+    lane.retired = true
+    lane.stop()
+    if (!lane.activeId) this.done(lane)
+  }
+
+  private done(lane: Lane): void {
+    if (!lane.retired || lane.activeId) return
+    this.lanes = this.lanes.filter((l) => l !== lane)
+    lane.browser.destroy()
+    this.push()
+  }
+}
+
+/** One API key working through the queue, one application at a time. */
+class Lane {
+  readonly browser: BrowserController
+  browserState: BrowserState = BLANK
+  retired = false
+  activeId: string | null = null
+
   private paused = false
   private holdReason: string | null = null
   private closing = false
@@ -46,17 +158,26 @@ export class Engine {
   private abort: AbortController | null = null
   private waiting: (() => void)[] = []
 
-  constructor(private deps: EngineDeps) {}
+  constructor(
+    private deps: EngineDeps, readonly id: string,
+    private changed: () => void, private next: () => void, private finished: () => void
+  ) {
+    this.browser = deps.browser((state) => {
+      this.browserState = state
+      this.push()
+    })
+  }
 
-  state(): RunState {
+  state(n: number): LaneState {
     return {
+      id: this.id, name: `Key ${n}`, model: this.deps.settings.laneModel(this.id),
       activeApplicationId: this.activeId, paused: this.paused, holdReason: this.holdReason, request: this.request,
       browser: this.browserState, costUsd: this.cost
     }
   }
 
   push(): void {
-    if (!this.closing) this.deps.onRun(this.state())
+    if (!this.closing) this.changed()
   }
 
   pause(): void {
@@ -69,7 +190,7 @@ export class Engine {
     this.holdReason = null
     this.release()
     this.push()
-    this.kick()
+    this.next()
   }
 
   /** Adding a link means "go", but never overrides a pause on the job being worked on. */
@@ -100,7 +221,7 @@ export class Engine {
 
   /** Start the next queued application if nothing is running. */
   kick(): void {
-    if (this.activeId || this.paused || this.closing) return
+    if (this.activeId || this.paused || this.closing || this.retired) return
     const next = this.deps.store.nextQueued()
     if (!next) return
     this.activeId = next.id
@@ -112,7 +233,8 @@ export class Engine {
         if (this.closing) return
         this.push()
         this.deps.onApplications()
-        this.kick()
+        this.finished()
+        this.next()
       })
   }
 
@@ -128,9 +250,10 @@ export class Engine {
     const job = store.application(id)!
     const file = deps.logs.run(job.url)
     const startedAt = Date.now()
-    const { model, reviewBeforeSubmit } = settings.get()
+    const model = settings.laneModel(this.id)
+    const { reviewBeforeSubmit } = settings.get()
     file.write(`Hirelane ${deps.version}`, {
-      job: job.url, model, reviewBeforeSubmit, submitPressedInEarlierRun: store.submitWasClicked(id)
+      job: job.url, lane: this.id, model, reviewBeforeSubmit, submitPressedInEarlierRun: store.submitWasClicked(id)
     })
     const log = (kind: ActivityKind, text: string) => {
       file.write(`* ${kind}: ${text}`)
@@ -140,16 +263,16 @@ export class Engine {
     deps.onApplications()
     this.push()
 
-    const apiKey = settings.aiKey()
+    const apiKey = settings.laneKey(this.id)
     const who = providerName(model)
     file.hide(apiKey)
     try {
       if (!apiKey) throw new Error(`Add your ${who} API key in Settings, then retry.`)
       const run = new ApplicationRun(store.application(id)!, {
         client: aiClient(model, apiKey, 4),
-        settings: settings.get(),
+        settings: { ...settings.get(), model },
         profile: deps.profile(),
-        browser: deps.browser(),
+        browser: this.browser,
         documentsDir: deps.documentsDir,
         signal: abort.signal,
         changed: deps.onApplications,

@@ -42,7 +42,7 @@ export function NavProvider({ children }: { children: ReactNode }) {
       openApplication: (id) => {
         const app = applications.find((a) => a.id === id)
         if (!app) return
-        if (id === run.activeApplicationId) move('apply', null)
+        if (run.lanes.some((l) => l.activeApplicationId === id)) move('apply', id)
         else move(PENDING_STATUSES.includes(app.status) ? 'pending' : 'applied', id)
       },
       clearFocus: () => setFocusId(null),
@@ -50,7 +50,7 @@ export function NavProvider({ children }: { children: ReactNode }) {
         guard.current = next
       }
     }),
-    [screen, focusId, applications, run.activeApplicationId, move]
+    [screen, focusId, applications, run.lanes, move]
   )
   return <Context value={value}>{children}</Context>
 }

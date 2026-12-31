@@ -86,7 +86,8 @@ export function chooseSkills(
   for (const g of proposed) for (const item of g.items) add(g.group, item)
   // Skills the candidate has and the posting asks for are shown even if the model forgot them.
   for (const g of profile.skills) for (const item of g.items) if (wanted.has(skillKey(item))) add(g.group, item)
-  if (!used.size) for (const g of profile.skills) for (const item of g.items) add(g.group, item)
+  // Then every other skill in the profile, so none is left out when there is room.
+  for (const g of profile.skills) for (const item of g.items) add(g.group, item)
 
   const skills = compactSkills([...groups].map(([group, items]) => ({ group, items })), (s) => wanted.has(skillKey(s)))
   return { skills, addedSkills: skills.flatMap((g) => g.items).filter((s) => !find(s)) }

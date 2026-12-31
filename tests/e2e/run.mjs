@@ -257,6 +257,27 @@ try {
   await press('Apply', 'document.querySelector(".company-page-result")')
   await until('the looked-up job to be tried', async () => (await byPath('/closed/seen'))?.status === 'failed')
 
+  // A second key is a second lane: two applications at once, one tab each.
+  const { model } = await api('getSettings')
+  const withKey = await api('saveSettings', { addKey: { model, key: 'test-key' } })
+  assert.equal(withKey.extraKeys.length, 1)
+  assert.ok(!JSON.stringify(withKey).includes('test-key'), 'the key never comes back to the window')
+  await api('addLinks', `${site.url}/jobs/closed/wait/1\n${site.url}/jobs/closed/wait/2`)
+  const both = await until('two lanes at once', async () => {
+    const lanes = (await api('getRunState')).lanes
+    return lanes.length === 2 && lanes.every((l) => l.activeApplicationId) && lanes
+  })
+  assert.notEqual(both[0].activeApplicationId, both[1].activeApplicationId)
+  await press('Apply', 'document.querySelector("nav")')
+  await until('the lane tabs', () => evaluate('document.querySelectorAll(".lane-tab").length === 2'))
+  await screenshot('8-two-lanes')
+  await evaluate('document.querySelectorAll(".lane-tab")[1].click()')
+  await until('the second tab', () => evaluate('document.querySelectorAll(".lane-tab")[1].getAttribute("aria-selected") === "true"'))
+  await until('both waiting jobs', async () =>
+    (await api('listApplications')).filter((a) => a.url.includes('/closed/wait/') && a.status === 'failed').length === 2)
+  await api('saveSettings', { removeKey: withKey.extraKeys[0].id })
+  await until('one lane again', async () => (await api('getRunState')).lanes.length === 1)
+
   const logs = join(dataDir, 'logs')
   const names = readdirSync(logs).sort()
   const full = readFileSync(join(logs, names.find((n) => n.endsWith('localhost.log'))), 'utf8')

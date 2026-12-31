@@ -1,6 +1,6 @@
 import { Pause, Play, Square } from 'lucide-react'
 import { useState } from 'react'
-import type { Application, RunState } from '@shared/types'
+import type { Application, LaneState } from '@shared/types'
 import { ActivityFeed, useActivity } from '../../components/ActivityFeed'
 import { Badge, StatusBadge } from '../../components/StatusBadge'
 import { jobCompany, jobTitle } from '../../lib/format'
@@ -8,7 +8,7 @@ import { useAppData } from '../../lib/store'
 import { attempt } from '../../lib/toast'
 import { RequestCard } from './RequestCard'
 
-export function RunPanel({ app, run }: { app: Application; run: RunState }) {
+export function RunPanel({ app, run }: { app: Application; run: LaneState }) {
   const { applications } = useAppData()
   const entries = useActivity(app.id)
   const [busy, setBusy] = useState(false)
@@ -31,11 +31,11 @@ export function RunPanel({ app, run }: { app: Application; run: RunState }) {
         {!run.request && app.statusNote && <p className="run-note">{app.statusNote}</p>}
         <div className="run-controls">
           {run.paused ? (
-            <button className="btn primary" disabled={busy} onClick={control(() => window.hirelane.resumeRun())}><Play size={14} aria-hidden /> Resume</button>
+            <button className="btn primary" disabled={busy} onClick={control(() => window.hirelane.resumeRun(run.id))}><Play size={14} aria-hidden /> Resume</button>
           ) : (
-            <button className="btn" disabled={busy} onClick={control(() => window.hirelane.pauseRun())}><Pause size={14} aria-hidden /> Pause</button>
+            <button className="btn" disabled={busy} onClick={control(() => window.hirelane.pauseRun(run.id))}><Pause size={14} aria-hidden /> Pause</button>
           )}
-          {run.request?.kind !== 'review' && <button className="btn" disabled={busy} title="Stop and keep it in Pending" onClick={control(() => window.hirelane.stopRun())}><Square size={13} aria-hidden /> Stop</button>}
+          {run.request?.kind !== 'review' && <button className="btn" disabled={busy} title="Stop and keep it in Pending" onClick={control(() => window.hirelane.stopRun(run.id))}><Square size={13} aria-hidden /> Stop</button>}
           <span className="run-cost" title="Estimated AI cost for this application. Gemini is shown as free.">${run.costUsd.toFixed(2)} so far</span>
         </div>
       </div>

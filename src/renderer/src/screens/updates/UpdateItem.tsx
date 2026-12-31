@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { EmailUpdate } from '@shared/types'
 import { Badge } from '../../components/StatusBadge'
 import { formatDateTime, formatRelative } from '../../lib/format'
@@ -12,19 +13,24 @@ export function UpdateItem({ update }: { update: EmailUpdate }) {
   const app = applications.find((a) => a.id === update.applicationId)
   const category = CATEGORY[update.category]
 
+  // Shown as read at once; the list from the app confirms it a moment later.
+  const [readHere, setReadHere] = useState(false)
+  const read = update.read || readHere
   const markRead = () => {
-    if (!update.read) void attempt(() => window.hirelane.markUpdateRead(update.id))
+    if (read) return
+    setReadHere(true)
+    void attempt(() => window.hirelane.markUpdateRead(update.id)).then((ok) => { if (!ok) setReadHere(false) })
   }
 
   return (
-    <li className={update.read ? 'update' : 'update unread'}>
+    <li className={read ? 'update' : 'update unread'}>
       <div className="update-side">
         <Badge tone={category.tone}>{category.label}</Badge>
         <time dateTime={update.receivedAt} title={formatDateTime(update.receivedAt)}>{formatRelative(update.receivedAt)}</time>
       </div>
       <div className="update-main">
         <h3>
-          {!update.read && <span className="unread-dot" role="img" aria-label="Unread" />}
+          {!read && <span className="unread-dot" role="img" aria-label="Unread" />}
           {update.company || update.from}
           {app?.title && <span> {app.title}</span>}
         </h3>
@@ -34,7 +40,7 @@ export function UpdateItem({ update }: { update: EmailUpdate }) {
       </div>
       <div className="update-actions">
         {app && <button className="btn" onClick={() => { markRead(); openApplication(app.id) }}>View application</button>}
-        {!update.read && <button className="link-btn" onClick={markRead}>Mark as read</button>}
+        {!read && <button className="link-btn" onClick={markRead}>Mark as read</button>}
       </div>
     </li>
   )

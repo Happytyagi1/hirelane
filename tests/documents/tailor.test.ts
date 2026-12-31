@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { analyzePosting } from '../../src/main/documents/analyze'
-import { baseResume, formatDates } from '../../src/main/documents/base'
+import { baseResume, formatDates, markExpected, shortUrl } from '../../src/main/documents/base'
 import { compactSkills, isTechnicalSkill, mentionsSkill, skillFinder, skillKey } from '../../src/main/documents/skills'
 import { tailorResume } from '../../src/main/documents/tailor'
 import { acceptReword } from '../../src/main/documents/validate'
@@ -45,10 +45,10 @@ describe('skills', () => {
     expect(find('JWT')).toBe('JWT authentication')
     expect(find('React Native')).toBeUndefined()
   })
-  it('keeps the 6 most relevant groups in order, key skills first', () => {
-    const groups = 'abcdefgh'.split('').map((g) => ({ group: g, items: [`${g}1`, `${g}2`] }))
-    const result = compactSkills(groups, (s) => ['a2', 'g1', 'h2'].includes(s))
-    expect(result.map((g) => g.group)).toEqual(['a', 'b', 'c', 'd', 'g', 'h'])
+  it('keeps the 8 most relevant groups in order, key skills first', () => {
+    const groups = 'abcdefghij'.split('').map((g) => ({ group: g, items: [`${g}1`, `${g}2`] }))
+    const result = compactSkills(groups, (s) => ['a2', 'i1', 'j2'].includes(s))
+    expect(result.map((g) => g.group)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'i', 'j'])
     expect(result[0]!.items).toEqual(['a2', 'a1'])
   })
   it.each(['Teamwork', 'Strong communication', "Bachelor's degree", '3+ years Java', 'Driver licence', 'Secret clearance',
@@ -94,7 +94,8 @@ describe('tailorResume', () => {
     expect(resume.certifications).toEqual(profile.certifications)
     expect(resume.name).toBe(profile.name)
 
-    expect(resume.skills[0]).toEqual({ group: 'Languages', items: ['Go', 'TypeScript', 'Python'] })
+    // The posting's skills first, then every other skill in the profile.
+    expect(resume.skills[0]).toEqual({ group: 'Languages', items: ['Go', 'TypeScript', 'Python', 'JavaScript', 'SQL', 'Java', 'HTML', 'CSS'] })
     expect(resume.skills.map((g) => g.group)).not.toContain('World-class expertise')
     expect(resume.skills.flatMap((g) => g.items)).toContain('PostgreSQL')
     expect(addedSkills).toEqual(['Go', 'Kubernetes'])
@@ -121,12 +122,15 @@ describe('tailorResume', () => {
 
 describe('baseResume', () => {
   it('orders education newest first with one date style, and strong projects first', () => {
+    vi.setSystemTime(new Date('2026-12-31'))
     const resume = baseResume(profile)
-    expect(resume.education.map((e) => e.dates)).toEqual(['January 2025 – April 2027', 'September 2020 – May 2024'])
+    vi.useRealTimers()
+    expect(resume.education.map((e) => e.dates)).toEqual(['January 2025 - April 2027 (Expected)', 'September 2020 - May 2024'])
     expect(resume.projects[0]!.id).toBe('tracker')
     expect(resume.projects.at(-1)!.bullets.length).toBeLessThanOrEqual(3)
     expect(resume.contact.map((c) => c.text)).toEqual(
-      ['Windsor, ON, Canada', '+1 (519) 555-0142', 'jordan.lee@example.com', 'LinkedIn', 'GitHub'])
+      ['Windsor, ON, Canada', '+1 (519) 555-0142', 'jordan.lee@example.com', ...profile.links.map((l) => shortUrl(l.url))])
+    expect(resume.contact.at(-1)!.text).not.toMatch(/^https?:|\/$/)
   })
   it('lists the 4 newest certifications, current ones first', () => {
     const dates = ['May 2024', 'In progress', 'Sep 2026', 'January 2024', 'June 2025']
@@ -134,7 +138,10 @@ describe('baseResume', () => {
     expect(baseResume(many).certifications.map((c) => c.date)).toEqual(['In progress', 'September 2026', 'June 2025', 'May 2024'])
   })
   it('formats dates', () => {
-    expect(formatDates('Jan. 2025 to Present')).toBe('January 2025 – Present')
+    expect(formatDates('Jan. 2025 to Present')).toBe('January 2025 - Present')
+    expect(markExpected('January 2025 - April 2027', new Date('2026-12-31'))).toBe('January 2025 - April 2027 (Expected)')
+    expect(markExpected('January 2025 - April 2027 (expected)', new Date('2026-12-31'))).toBe('January 2025 - April 2027 (Expected)')
+    expect(markExpected('September 2020 - May 2024', new Date('2026-12-31'))).toBe('September 2020 - May 2024')
     expect(formatDates('May 2024')).toBe('May 2024')
     expect(formatDates('')).toBe('')
   })

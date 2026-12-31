@@ -1,3 +1,4 @@
+import { useId, useState } from 'react'
 import type { Settings } from '@shared/types'
 import { ExternalLink } from '../../components/Controls'
 import { FormSection } from '../profile/Editors'
@@ -52,6 +53,50 @@ export function ClaudeSettings({ settings, save }: { settings: Settings; save: S
         </p>
       )}
       <TestButton label={gemini ? 'Test Gemini' : 'Test Claude'} disabled={!settings.hasApiKey} test={() => window.hirelane.testClaude()} />
+      <MoreKeys settings={settings} save={save} />
     </FormSection>
+  )
+}
+
+const modelName = (id: string) => MODELS.find((m) => m.id === id)?.name ?? id
+
+/** Each extra key is one more tab in Apply, working on one more job at the same time. */
+function MoreKeys({ settings, save }: { settings: Settings; save: SaveSettings }) {
+  const id = useId()
+  const [model, setModel] = useState(settings.model)
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const add = async () => {
+    setBusy(true)
+    if (await save({ addKey: { model, key: key.trim() } })) setKey('')
+    setBusy(false)
+  }
+
+  return (
+    <div className="field">
+      <span className="label">More keys</span>
+      <p className="hint">
+        Each key applies to one job at a time. Add more keys to apply to several jobs at once, one tab each in Apply.
+        Key 1 is the key above with the model above.
+      </p>
+      {settings.extraKeys.map((k, i) => (
+        <div className="secret-saved" key={k.id}>
+          <span>Key {i + 2}</span>
+          <span className="muted">{modelName(k.model)}</span>
+          <button className="btn" disabled={busy} onClick={() => void save({ removeKey: k.id })}>Remove</button>
+        </div>
+      ))}
+      <form className="input-row" onSubmit={(event) => { event.preventDefault(); if (key.trim()) void add() }}>
+        <select className="input" aria-label="Model for the new key" value={model} onChange={(event) => setModel(event.target.value)}>
+          {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+        <input
+          id={id} type="password" className="input" autoComplete="off" spellCheck={false} aria-label="New API key"
+          placeholder={model.startsWith('gemini-') ? 'AIza' : 'sk-ant-'} value={key} onChange={(event) => setKey(event.target.value)}
+        />
+        <button className="btn" disabled={!key.trim() || busy}>Add key</button>
+      </form>
+    </div>
   )
 }

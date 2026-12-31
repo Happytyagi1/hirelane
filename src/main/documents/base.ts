@@ -11,18 +11,21 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December'
 ]
 
-/** One date style everywhere: "January 2025 – April 2027". */
+/**
+ * One date style everywhere: "January 2025 - April 2027". A plain hyphen, because many
+ * applicant tracking systems split date ranges on it and drop dates written with a dash.
+ */
 export function formatDates(dates: string): string {
   return dates
     .trim()
     .replace(/\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b\.?/gi, (m) =>
       MONTHS.find((full) => full.slice(0, 3).toLowerCase() === m.slice(0, 3).toLowerCase())!)
-    .replace(/\s*(?:[-–—]|\bto\b)\s*(?=\p{L}|\d{4})/giu, ' – ')
+    .replace(/\s*(?:[-–—]|\bto\b)\s*(?=\p{L}|\d{4})/giu, ' - ')
 }
 
 /** Months since year 0 of the last date mentioned; "Present" sorts first, unknown last. */
 function endOf(dates: string): number {
-  const end = formatDates(dates).split(' – ').pop() ?? ''
+  const end = formatDates(dates).split(' - ').pop() ?? ''
   if (/present|current|now|ongoing|progress/i.test(end)) return Infinity
   const year = /\d{4}/.exec(end)
   return year ? Number(year[0]) * 12 + Math.max(0, MONTHS.findIndex((m) => end.includes(m))) : -1
@@ -35,7 +38,7 @@ function newestFirst<T>(items: T[], datesOf: (item: T) => string): T[] {
   })
 }
 
-/** "linkedin.com/in/me" reads as clutter on a resume, so links are always words. */
+/** Project links read as words; the resume header shows the addresses themselves. */
 function linkLabel(label: string, url: string): string {
   if (label && !/[/:]|\.[a-z]{2,}$/i.test(label)) return label
   if (/linkedin\.com/i.test(url)) return 'LinkedIn'
@@ -46,13 +49,28 @@ function linkLabel(label: string, url: string): string {
 const cleanLinks = (links: { label: string; url: string }[]): { label: string; url: string }[] =>
   links.map((l) => ({ label: linkLabel(l.label.trim(), l.url), url: l.url }))
 
+/** "https://www.linkedin.com/in/me/" as "linkedin.com/in/me". */
+export const shortUrl = (url: string): string => url.trim().replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '')
+
+/**
+ * Applicant tracking systems read the words on the page, not where a link points,
+ * so profile links are written out rather than shown as "LinkedIn".
+ */
 export function contactRow(profile: Profile): ResumeContent['contact'] {
   return [
     { text: profile.location },
     { text: profile.phone, url: `tel:${profile.phone.replace(/[^\d+]/g, '')}` },
     { text: profile.email, url: `mailto:${profile.email}` },
-    ...cleanLinks(profile.links).map((l) => ({ text: l.label, url: l.url }))
+    ...profile.links.filter((l) => l.url.trim()).map((l) => ({ text: shortUrl(l.url), url: l.url }))
   ].filter((c) => c.text.trim())
+}
+
+/** A program that ends in the future says so, or it reads as a finished degree. */
+export function markExpected(dates: string, now = new Date()): string {
+  if (/expected|present|current|ongoing|progress/i.test(dates)) return dates.replace(/\(?expected\)?/i, '(Expected)')
+  const end = endOf(dates)
+  const month = now.getFullYear() * 12 + now.getMonth()
+  return end !== -1 && end > month ? `${dates} (Expected)` : dates
 }
 
 /** The parts of a resume that are always copied from the profile, never chosen by a model. */
@@ -61,7 +79,7 @@ export function fixedParts(profile: Profile): Pick<ResumeContent, 'name' | 'cont
     name: profile.name,
     contact: contactRow(profile),
     education: newestFirst(profile.education, (e) => e.dates)
-      .map((e) => ({ ...e, dates: formatDates(e.dates), coursework: e.coursework.slice(0, MAX_COURSEWORK) })),
+      .map((e) => ({ ...e, dates: markExpected(formatDates(e.dates)), coursework: e.coursework.slice(0, MAX_COURSEWORK) })),
     certifications: newestFirst(profile.certifications, (c) => c.date)
       .slice(0, MAX_CERTIFICATIONS)
       .map((c) => ({ ...c, date: formatDates(c.date) }))

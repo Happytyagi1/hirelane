@@ -24,7 +24,7 @@ export function installMock(): void {
   const activity = empty ? [] : data.activity()
   let email = { connected: !empty, syncing: false, lastSyncAt: empty ? null : data.ago(0.1), error: null as string | null }
   let settings: Settings = {
-    model: 'claude-opus-5-5', hasApiKey: !empty, hasClaudeKey: !empty, hasGeminiKey: false, reviewBeforeSubmit: false, noResponseDays: 14,
+    model: 'claude-opus-5-5', hasApiKey: !empty, hasClaudeKey: !empty, hasGeminiKey: false, extraKeys: [], reviewBeforeSubmit: false, noResponseDays: 14,
     emailAddress: empty ? '' : 'alex.rivera@example.com', imapHost: 'imap.gmail.com', imapPort: 993,
     hasEmailPassword: !empty, emailSyncMinutes: 15, theme: (params.get('theme') as Settings['theme']) ?? 'system'
   }
@@ -34,12 +34,18 @@ export function installMock(): void {
     holdReason: null,
     request: data.requests[requestKind] ?? null,
     browser: { url: live ? 'https://jobs.northwind.example/apply/8841' : '', title: 'Apply', loading: state === 'running', canGoBack: live, canGoForward: false },
-    costUsd: live ? 0.14 : 0
+    costUsd: live ? 0.14 : 0,
+    lanes: []
   }
+  const withLane = (r: RunState): RunState => {
+    const { lanes: _, ...fields } = r
+    return { ...r, lanes: [{ ...fields, id: 'main', name: 'Key 1', model: settings.model }] }
+  }
+  run = withLane(run)
 
   const handlers: Handlers = { applications: new Set(), activity: new Set(), run: new Set(), updates: new Set(), email: new Set() }
   const emit = <K extends keyof ApiEvents>(event: K, payload: ApiEvents[K]) => handlers[event].forEach((h) => h(payload))
-  const setRun = (patch: Partial<RunState>) => emit('run', (run = { ...run, ...patch }))
+  const setRun = (patch: Partial<RunState>) => emit('run', (run = withLane({ ...run, ...patch })))
   const setEmail = (patch: Partial<typeof email>) => emit('email', (email = { ...email, ...patch }))
   const setApps = (next: Application[]) => emit('applications', (applications = next))
   const patchApp = (id: string, patch: Partial<Application>) =>

@@ -6,12 +6,12 @@ Built with Electron, React, TypeScript and the Claude API.
 
 ## What it does
 
-- **Apply.** Paste one or more links. You see every click and keystroke in the built-in browser and can pause or stop at any time.
+- **Apply.** Paste one or more links. You see every click and keystroke in the built-in browser and can pause or stop at any time. Add more API keys in Settings to apply to several jobs at once, one tab per key.
 - **Find jobs.** Entry-level software, data and IT jobs from company careers pages, the U of T Startup board, Simplify, Zapply and Job Bank, ranked against your profile and filtered by age, role and city. One click applies on the company's own site. LinkedIn, Indeed and SimplyHired open in your browser with the search filled in, because they don't allow apps to search them. Searching does not use Claude.
 - **Asks only what it must.** Questions come together on one short form, mostly one-tap. Answers can be remembered for the next application.
 - **Tailored documents.** A one-page, ATS-friendly PDF resume for each job, and a cover letter whenever the form has a place for one.
 - **Pending.** Everything queued, waiting for you, paused or failed, with the reason.
-- **Applied.** Status, date, and the exact resume and cover letter that were sent. Filter, search and sort.
+- **Applied.** Date, and the exact resume and cover letter that were sent. Search and sort. Replies are tracked in Updates.
 - **Updates.** Reads your inbox (read-only), sorts replies into Important, Interviews, No response and Rejected, updates the application, and links each email to it.
 
 ## Set up

@@ -2,7 +2,7 @@ import { useEffect, type RefObject } from 'react'
 import { useOverlayOpen } from '../../lib/overlay'
 
 /** Keeps the native browser view on top of `ref`, and hides it when covered or gone. */
-export function useBrowserBounds(ref: RefObject<HTMLElement | null>): void {
+export function useBrowserBounds(ref: RefObject<HTMLElement | null>, lane: string): void {
   const covered = useOverlayOpen()
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export function useBrowserBounds(ref: RefObject<HTMLElement | null>): void {
       const key = JSON.stringify(rect)
       if (key === last || rect.width <= 0 || rect.height <= 0) return
       last = key
-      void window.hirelane.setBrowserBounds(rect)
+      void window.hirelane.setBrowserBounds(rect, lane)
     }
     const schedule = () => {
       cancelAnimationFrame(frame)
@@ -36,5 +36,5 @@ export function useBrowserBounds(ref: RefObject<HTMLElement | null>): void {
       window.removeEventListener('resize', schedule)
       void window.hirelane.setBrowserBounds(null)
     }
-  }, [ref, covered])
+  }, [ref, covered, lane])
 }

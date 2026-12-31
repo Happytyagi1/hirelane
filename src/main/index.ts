@@ -78,18 +78,15 @@ async function start(): Promise<void> {
   window.on('focus', () => window?.flashFrame(false))
 
   const pushApplications = () => emit('applications', store.applications())
+  const pushUpdates = () => emit('updates', store.updates())
   const email = new EmailSync(store, settings, {
     onState: (state) => emit('email', state),
-    onUpdates: () => { emit('updates', store.updates()); pushApplications() },
+    onUpdates: () => { pushUpdates(); pushApplications() },
     onChecked: (result) => logs.app.write(result.ok ? 'Email checked' : 'Email check failed', `${result.newUpdates} new. ${result.message}`)
-  })
-  const browser = new BrowserController(window, (state) => {
-    engine.browserState = state
-    engine.push()
   })
   const engine: Engine = new Engine({
     store, settings, documentsDir, logs, version: app.getVersion(),
-    browser: () => browser,
+    browser: (onState) => new BrowserController(window!, onState),
     profile: () => profile.get(),
     emailConfig: () => email.config(),
     onRun: (state) => emit('run', state),
@@ -102,7 +99,7 @@ async function start(): Promise<void> {
   const testSites = process.env['HIRELANE_JOB_SITES']
   const jobs = new JobFinder(store, () => profile.get(), new Fetcher(testSites), logs, testSites ? 0 : undefined)
 
-  registerApi({ window, store, settings, profile, engine, browser, email, logs, jobs, documentsDir, pushApplications })
+  registerApi({ window, store, settings, profile, engine, email, logs, jobs, documentsDir, pushApplications, pushUpdates })
 
   app.on('before-quit', () => {
     engine.shutdown()

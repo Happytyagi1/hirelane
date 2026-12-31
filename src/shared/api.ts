@@ -30,15 +30,16 @@ export interface Api {
   findCompanyPage(company: string, title: string): Promise<CompanyPage | null>
 
   getRunState(): Promise<RunState>
-  pauseRun(): Promise<void>
-  resumeRun(): Promise<void>
+  /** Each run call takes a lane id; without one it acts on every lane (stop: the busy one). */
+  pauseRun(lane?: string): Promise<void>
+  resumeRun(lane?: string): Promise<void>
   /** Stop the current application and move it to Pending as paused. */
-  stopRun(): Promise<void>
+  stopRun(lane?: string): Promise<void>
   respond(response: InputResponse): Promise<void>
 
   /** Where the live browser sits in the window, in CSS pixels; null hides it. */
-  setBrowserBounds(bounds: Rect | null): Promise<void>
-  browserNavigate(action: 'back' | 'forward' | 'reload' | 'external'): Promise<void>
+  setBrowserBounds(bounds: Rect | null, lane?: string): Promise<void>
+  browserNavigate(action: 'back' | 'forward' | 'reload' | 'external', lane?: string): Promise<void>
 
   listUpdates(): Promise<EmailUpdate[]>
   markUpdateRead(id: string): Promise<void>

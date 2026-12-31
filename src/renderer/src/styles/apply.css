@@ -130,3 +130,14 @@
 @media (max-height: 760px) { .run-panel:has(.request) .feed.live { display: none; } }
 
 @media (max-width: 1120px) { .run { grid-template-columns: minmax(0, 1fr) 328px; } }
+
+/* One tab per API key when several applications run at once. */
+.lane-tabs { display: flex; gap: 2px; padding: 0 12px; border-top: 1px solid var(--line); overflow-x: auto; flex: none; }
+.lane-tab { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.lane-tab:hover { color: var(--text); }
+.lane-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.lane-name { font-weight: 600; }
+.lane-job { color: var(--text-3); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.lane-needs { width: 8px; height: 8px; border-radius: 50%; background: var(--amber-text); }
+.lane-free { padding: 16px; gap: 6px; }
+.lane-free h2 { font-size: 15px; }

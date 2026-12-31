@@ -1,32 +1,14 @@
-import type { Application, EmailUpdate } from '@shared/types'
+import type { Application } from '@shared/types'
 import { ActivityFeed, useActivity } from '../../components/ActivityFeed'
 import { ExternalLink } from '../../components/Controls'
-import { Badge } from '../../components/StatusBadge'
-import { formatDate, hostOf } from '../../lib/format'
-import { CATEGORY } from '../../lib/status'
+import { hostOf } from '../../lib/format'
 
-export function ApplicationDetail({ app, updates }: { app: Application; updates: EmailUpdate[] }) {
+export function ApplicationDetail({ app }: { app: Application }) {
   const entries = useActivity(app.id)
-  const emails = [...updates].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
 
   return (
     <div className="detail">
       <div className="detail-main">
-        <section>
-          <h3>Emails</h3>
-          {emails.length === 0 && <p className="muted">None yet.</p>}
-          {emails.map((email) => (
-            <article key={email.id} className="detail-email">
-              <header>
-                <Badge tone={CATEGORY[email.category].tone}>{CATEGORY[email.category].label}</Badge>
-                <strong>{email.subject}</strong>
-                <time dateTime={email.receivedAt}>{formatDate(email.receivedAt)}</time>
-              </header>
-              <p>{email.summary}</p>
-              {email.nextStep && <p><strong>Next:</strong> {email.nextStep}</p>}
-            </article>
-          ))}
-        </section>
         {app.changes.length > 0 && (
           <section>
             <h3>What changed in your resume</h3>
