@@ -6,6 +6,24 @@
   let next = 1
   let acting = 0
 
+  // Fields the candidate set with their own mouse or keyboard. Hirelane leaves them alone.
+  const byUser = new Set()
+  let opened = null
+  const FIELD = 'input, select, textarea, [role=combobox], [contenteditable=true]'
+  const onUser = (e) => {
+    if (!e.isTrusted || acting) return
+    const target = e.composedPath ? e.composedPath()[0] : e.target
+    if (!(target instanceof Element)) return
+    const inList = target.closest('[role=listbox], [role=option], [class*="option" i], [class*="menu" i]')
+    const field = (inList && !target.closest(FIELD) && opened) || target.closest(FIELD)
+    if (!field) return
+    if (field.matches('[role=combobox], [aria-autocomplete], [aria-haspopup], select') || field.closest('[role=combobox]')) opened = field
+    byUser.add(field)
+  }
+  for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, onUser, true)
+  const setByUser = (el) => [...byUser].some((u) => u.isConnected &&
+    (u === el || el.contains(u) || u.contains(el) || (el.type === 'radio' && u.type === 'radio' && !!el.name && u.name === el.name)))
+
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim()
   const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -254,6 +272,7 @@
       value: isCheck(el) ? '' : cut(valueOf(el) || '', 300),
       checked: isCheck(el) ? checked(el) : el.getAttribute('aria-pressed') === 'true' || undefined,
       disabled: el.disabled || el.getAttribute('aria-disabled') === 'true' || undefined,
+      mine: (kind !== 'button' && kind !== 'link' && kind !== 'option' && setByUser(el)) || undefined,
       required: required(el) || undefined,
       options: el.tagName === 'SELECT' ? [...el.options].map((o) => clean(o.text)).filter(Boolean) : undefined,
       error: el.getAttribute('aria-invalid') === 'true' ? cut(errorOf(el), 240) : undefined
@@ -506,6 +525,8 @@
     snapshot, text, fill,
     describe: (n) => describe(get(n)),
     click: (n) => act(n, async (el) => { press(el); return labelOf(el) }),
+    // Keys Hirelane sends are not the candidate's.
+    hold: () => { acting++; setTimeout(() => acting--, 800); return '' },
     // For real typing: focus the box and select what it holds, so typed text replaces it.
     focusText: (n) => act(n, async (el) => {
       el.focus()

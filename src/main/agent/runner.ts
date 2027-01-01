@@ -393,6 +393,7 @@ export class ApplicationRun {
         const ours = this.typed.get(field.ref)
         const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
         if (ours !== undefined && item.value && plain(item.value) !== plain(ours)) this.theirs.set(field.ref, item.value)
+        if (item.mine) throw new Error('The candidate set this themselves. Keep their answer.')
         const mine = this.theirs.get(field.ref)
         if (mine !== undefined && mine === item.value && field.value.trim() !== mine.trim()) {
           throw new Error('The candidate changed this themselves. Keep it as they wrote it.')
@@ -475,6 +476,7 @@ export class ApplicationRun {
     const { browser, log, store, settings } = this.ctx
     const item = await browser.describe(ref)
     if (item.kind === 'radio' || item.kind === 'checkbox') throw new Error('Use fill_form for radio buttons and checkboxes.')
+    if (item.mine) throw new Error('The candidate set this themselves. Keep their answer.')
     if (skipsResume(item.label)) throw new Error(KEEP_RESUME)
     if (item.kind === 'option' && this.openList) {
       this.checkField(this.openList, answer_id)

@@ -18,6 +18,8 @@ export interface PageItem {
   required?: boolean
   options?: string[]
   error?: string
+  /** Set by the candidate with their own mouse or keyboard. */
+  mine?: boolean
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -235,6 +237,7 @@ export class BrowserController {
   }
 
   async pressKey(key: string): Promise<void> {
+    await Promise.all(this.liveFrames().map(([, frame]) => this.run(frame, 'hold()', 2000).catch(() => {})))
     this.wc.focus()
     this.wc.sendInputEvent({ type: 'keyDown', keyCode: key })
     this.wc.sendInputEvent({ type: 'keyUp', keyCode: key })

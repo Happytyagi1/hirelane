@@ -20,7 +20,7 @@ export function formatSnapshot(items: PageItem[], url: string): string {
     if (item.group && item.group !== lastGroup && item.group !== item.label) lines.push(`? ${item.group}`)
     lastGroup = item.group || lastGroup
     const flags = [
-      item.required && 'required', item.disabled && 'disabled', item.checked && 'checked',
+      item.required && 'required', item.disabled && 'disabled', item.checked && 'checked', item.mine && 'set by the candidate: keep',
       item.error && `error: ${item.error}`
     ].filter(Boolean)
     let line = `[${item.ref}] ${item.kind} "${item.label}"`
