@@ -107,12 +107,12 @@ export function siteChange(wanted: string, kept: string): string | null {
 const PERSONAL = new RegExp([
   'authori[sz]ed? to work', 'work authori[sz]ation', 'legally', 'eligib', 'entitled to work', 'right to work', 'sponsor',
   '\\bvisa\\b', 'immigration', 'work permit', 'citizen', 'permanent resident', 'nationality',
-  'salary', 'compensation', 'remuneration', 'pay (rate|range|expect)', '(desired|expected|target|minimum|preferred)( \\w+)? pay\\b', 'hourly rate', '\\bwage',
+  'salary', 'salaire', 'compensation', 'remuneration', 'rémunération', 'pay (rate|range|expect)', '(desired|expected|target|minimum|preferred)( \\w+)? pay\\b', 'hourly rate', '\\bwage',
   'gender', 'pronoun', '\\bsex\\b', 'sexual', '\\brace\\b', 'racial', 'ethnic', 'hispanic', 'latin[oax]',
   'indigenous', 'aboriginal', 'visible minority', 'veteran', 'military', 'disabilit', 'accommodation',
   'criminal', 'convict', 'felony', 'background check', 'drug (test|screen)', 'security clearance',
   'relocat', 'willing to', 'able to commute', 'notice period', 'start date', 'available to start', 'availability', 'earliest',
-  'dates? (are you )?available', 'available (date|from|on)\\b', 'when (can|could|would) you (be )?(start|available|able to start)', 'when are you available',
+  'disponible', 'dates? (are you )?available', 'available (date|from|on)\\b', 'when (can|could|would) you (be )?(start|available|able to start)', 'when are you available',
   'years of', 'how many years', 'how long have you', '\\bgpa\\b', 'grade point',
   'date of birth', '\\bage\\b', '18 years', 'over 18', 'street address', 'address line', 'postal', 'zip code',
   'previously (worked|employed|applied)', 'worked (for|at) ', 'related to', 'relative', 'non-?compete', 'referred by', 'employee referral'

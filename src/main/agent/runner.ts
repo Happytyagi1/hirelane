@@ -389,9 +389,13 @@ export class ApplicationRun {
         if (isChoice && !item.label && !item.group && !this.answerIds.has(field.answer_id ?? '')) {
           throw new Error('This choice has no readable question. Find the question with read_page, then pass answer_id or use ask_user.')
         }
+        // A box Hirelane filled that now holds something else was changed by the candidate.
+        const ours = this.typed.get(field.ref)
+        const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+        if (ours !== undefined && item.value && plain(item.value) !== plain(ours)) this.theirs.set(field.ref, item.value)
         const mine = this.theirs.get(field.ref)
         if (mine !== undefined && mine === item.value && field.value.trim() !== mine.trim()) {
-          throw new Error('The candidate filled this in themselves during their turn. Keep it as they wrote it.')
+          throw new Error('The candidate changed this themselves. Keep it as they wrote it.')
         }
         this.checkField(`${item.group ?? ''} ${item.label}`, field.answer_id)
         if (isOption && field.value === 'true' && skipsResume(item.label)) throw new Error(KEEP_RESUME)

@@ -18,7 +18,7 @@ describe('questions only the candidate can answer', () => {
   it.each([
     'Are you legally authorized to work in Canada?', 'Will you now or in the future require sponsorship?', 'Desired salary', 'Desired Pay', 'Date Available', 'When can you start?',
     'Gender', 'Race / Ethnicity', 'Are you a protected veteran?', 'Earliest start date', 'Are you willing to relocate?',
-    'How many years of Python experience do you have?', 'Postal code', 'Were you referred by an employee?'
+    'How many years of Python experience do you have?', 'Postal code', 'Were you referred by an employee?', 'Quelle est votre fourchette de salaire annuel de base souhaitée?'
   ])('%s', (q) => expect(needsCandidateAnswer(q)).toBe(true))
 
   it.each(['First name', 'Email', 'Phone', 'LinkedIn profile', 'Why do you want to work here?', 'School', 'Language', 'Project manager name', 'City'])(

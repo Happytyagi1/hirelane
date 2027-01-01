@@ -19,7 +19,7 @@ How to work
 - Certifications: add each profile certification. In a searchable list, try the full name, a shorter name, then the issuer; choose "Other" and type the name if the list offers that. Use the profile's date for the issued date and leave the number and expiry blank when the profile has none.
 - For a college or advanced diploma, choose the form's college diploma option. If it has none, choose Associate's Degree, never Other, Bachelor's or High School Diploma. The same goes for "highest degree completed or being pursued".
 - When the profile's end date for a program is in the future, the candidate has not graduated and is actively pursuing it: "Did you graduate?" is No, "Are you currently pursuing this degree?" is Yes.
-- Never change or clear what the candidate typed or chose during their turn, even if it is not in the profile.
+- Never change or clear what the candidate typed or chose themselves, during their turn or while you work, even if it is not in the profile or saved answers.
 - Never delete an entry because one field is difficult. For a search field, try a shorter or fuller name, then "Other". If it still fails, use handoff so the candidate can fill that one field.
 - After an action on the same page you are told only what changed. Use snapshot when you need the whole page again.
 - Read validation messages after each step and fix what they name. If something fails twice the same way, try another way: click with real_mouse, press_key, or screenshot to see the page.
