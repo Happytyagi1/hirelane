@@ -7,7 +7,7 @@ vi.mock('electron', () => ({}))
 
 import { isPrivateHost, isWebLink } from '../src/main/net'
 import {
-  asData, betterDegree, blankFields, emptySections, spilledFields, unopenedSections, isSourceQuestion, wrongGraduation, certificateAsSchool, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
+  asData, betterDegree, blankFields, emptySections, spilledFields, unopenedSections, isSourceQuestion, wrongGraduation, certificateAsSchool, makePassword, pageExpectsEmail, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
 } from '../src/main/agent/format'
 import { Store, urlKey } from '../src/main/store'
 import { extractLinks, isLinkedIn } from '../src/main/ipc'
@@ -291,4 +291,18 @@ it('counts a degree left on N/A as blank', () => {
     { ref: 'f0e2', kind: 'text', label: 'Major/Discipline *', value: '' },
     { ref: 'f0e3', kind: 'select', label: 'Security clearance', value: 'N/A' }
   ])).toEqual(['Degree *', 'Major/Discipline *'])
+})
+
+it('makes passwords that fit common length rules', () => {
+  const random = (n: number) => new Uint8Array(n).map((_, i) => i * 7)
+  expect(makePassword(undefined, random)).toHaveLength(14)
+  expect(makePassword(18, random)).toHaveLength(14)
+  expect(makePassword(10, random)).toHaveLength(10)
+  expect(makePassword(undefined, random)).toMatch(/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[!])\S+$/)
+})
+
+it('waits for email only when the page says something was sent', () => {
+  expect(pageExpectsEmail('Enter verification code. Email code was sent to you')).toBe(true)
+  expect(pageExpectsEmail('An email has been sent to you. Please verify your account.')).toBe(true)
+  expect(pageExpectsEmail('My Documents\nUpload a Resume\nAttach a Cover Letter\nProfile Information')).toBe(false)
 })

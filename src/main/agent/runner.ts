@@ -12,7 +12,7 @@ import type { LogFile } from '../logs'
 import { isPrivateHost } from '../net'
 import type { Store } from '../store'
 import {
-  asData, betterDegree, blankFields, emptySections, spilledFields, unopenedSections, isSourceQuestion, wrongGraduation, certificateAsSchool, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
+  asData, betterDegree, blankFields, emptySections, spilledFields, unopenedSections, isSourceQuestion, wrongGraduation, certificateAsSchool, makePassword, pageExpectsEmail, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
 } from './format'
 import { firstMessage, SYSTEM } from './prompt'
 import { toolDefinitions, TOOLS, type ToolInput, type ToolName } from './tools'
@@ -88,6 +88,7 @@ export class ApplicationRun {
   private reminded = new Set<string>()
   /** Codes read from the candidate's email, which may be typed into a password-style box. */
   private emailCodes = new Set<string>()
+  private codeWaits = new Map<string, number>()
   /** Text typed into boxes, to type again with real keys if the site did not notice it. */
   private typed = new Map<string, string>()
   /** What the candidate typed or chose during a handoff: never changed by the agent. */
@@ -321,6 +322,12 @@ export class ApplicationRun {
       case 'fill_password':
         return this.fillPassword(input as ToolInput<'fill_password'>)
       case 'get_email_code': {
+        const page = await browser.text().catch(() => '')
+        if (!pageExpectsEmail(page)) return 'This page does not say a code or verification email was sent. Carry on with the form instead of waiting.'
+        const url = browser.state().url
+        const tries = (this.codeWaits.get(url) ?? 0) + 1
+        if (tries > 2) return 'Already waited twice on this page. Use handoff so the candidate can enter the code.'
+        this.codeWaits.set(url, tries)
         ctx.log('info', 'Waiting for the code in your email')
         const code = await ctx.emailCode(`${new URL(browser.state().url).host} ${this.posting.company}`, this.startedAt)
         ctx.file.hide(code)
@@ -631,7 +638,7 @@ export class ApplicationRun {
     return `Opened the verification link from the email. Sign in again if the page asks.\n${await this.look()}`
   }
 
-  private async fillPassword({ refs, username }: ToolInput<'fill_password'>): Promise<string> {
+  private async fillPassword({ refs, username, max_length, new_password }: ToolInput<'fill_password'>): Promise<string> {
     const { browser, store, log, encrypt, decrypt } = this.ctx
     const host = browser.hostOf(refs[0]!)
     if (refs.some((ref) => browser.hostOf(ref) !== host)) throw new Error('Those fields belong to different sites.')
@@ -641,9 +648,11 @@ export class ApplicationRun {
         throw new Error(`"${short(label, 60)}" is for the emailed code, not the password. Use get_email_code, then fill_form with the code.`)
       }
     }
-    const saved = store.loginSecret(host)
-    // The prefix satisfies the usual upper/lower/digit/symbol rules.
-    const password = saved ? decrypt(saved) : `Hl7!${randomBytes(12).toString('base64url')}`
+    const kept = store.loginSecret(host)
+    const old = kept ? decrypt(kept) : null
+    // A saved password the form rejected, or one too long for it, is replaced.
+    const saved = old && !new_password && (!max_length || old.length <= max_length) ? old : null
+    const password = saved ?? makePassword(max_length, randomBytes)
     this.ctx.file.hide(password)
     if (!saved) store.saveLogin(host, username, encrypt(password))
     for (const ref of refs) {

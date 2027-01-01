@@ -129,6 +129,18 @@ export function certificateAsSchool(question: string, answer: string, profile: P
   return profile.certifications.some((c) => [c.issuer, c.name].some((t) => key(t).split(/ and /).includes(value) || key(t) === value))
 }
 
+/** 14 characters fits most rules (often 8 to 18, or 12 and up), with upper, lower, digit and symbol. */
+export function makePassword(maxLength = 14, random: (n: number) => Uint8Array): string {
+  const length = Math.max(8, Math.min(14, maxLength))
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+  const tail = [...random(length - 4)].map((b) => letters[b % letters.length]).join('')
+  return `Hk7!${tail}`
+}
+
+/** Whether a page says it sent a code or a verification email, so waiting for one makes sense. */
+export const pageExpectsEmail = (text: string): boolean =>
+  /\b(code|passcode|otp|one[- ]time|verif\w*|activat\w*)\b|confirm (your )?e-?mail|check your (e-?mail|inbox)|(sent|emailed) (you )?(an? )?(e-?mail|link|message)/i.test(text)
+
 /** "Did you graduate?" answered Yes while every program in the profile ends in the future. */
 export function wrongGraduation(question: string, answer: string, profile: Profile, now = new Date()): boolean {
   if (!/did you graduate|have you graduated|\bgraduated\?/i.test(question) || !/^\s*(yes|true)\b/i.test(answer)) return false

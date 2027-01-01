@@ -57,7 +57,9 @@ export const TOOLS = {
     description: 'Fill password fields with a strong password kept for this site. You never see it. Pass both fields when there is a confirmation.',
     input: z.object({
       refs: z.array(ref).min(1).max(3),
-      username: z.string().describe('The email or username used for the account')
+      username: z.string().describe('The email or username used for the account'),
+      max_length: z.number().int().min(8).max(64).optional().describe("The form's longest allowed password, when it states one"),
+      new_password: z.boolean().optional().describe('Make a new password. Only when this sign-up form rejected the saved one, so no account was made with it')
     })
   },
   get_email_code: {
