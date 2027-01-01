@@ -24,9 +24,24 @@ function properNames(text: string): string[] {
  * A reworded bullet is accepted only when it claims nothing its source does not.
  * `vocabulary` is every technology name that could be smuggled in.
  */
+const IRREGULAR_PAST = new Set([
+  'built', 'taught', 'led', 'wrote', 'set', 'held', 'made', 'ran', 'won', 'drove', 'grew', 'took', 'began', 'brought',
+  'kept', 'found', 'gave', 'cut', 'put', 'sent', 'spent', 'met', 'read', 'rebuilt', 'rewrote', 'overcame', 'understood',
+  'undertook', 'oversaw', 'sold', 'told', 'thought', 'caught', 'fought', 'chose', 'did', 'got', 'saw', 'became', 'shut',
+  'split', 'spun', 'struck', 'won', 'hit', 'let', 'laid', 'paid', 'dealt'
+])
+
+/** "Built", "Shipped" and "Taught" are past; "Build", "Ship" and "Teach" are not. */
+export const startsInPast = (text: string): boolean => {
+  const first = (/^[\s•*-]*([a-z]+)/i.exec(text)?.[1] ?? '').toLowerCase()
+  return /ed$/.test(first) || IRREGULAR_PAST.has(first)
+}
+
 export function acceptReword(source: string, reworded: string, tech: string[], vocabulary: string[]): boolean {
   const text = reworded.trim()
   if (!text || text.length > source.length * 1.4 + 20) return false
+  // The tense is the candidate's: finished work stays in the past tense.
+  if (startsInPast(source) !== startsInPast(text)) return false
   if (/—|[\r\n]|\b(we|our|ours)\b/i.test(text)) return false
 
   const before = numbersIn(source)

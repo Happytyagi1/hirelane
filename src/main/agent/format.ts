@@ -1,5 +1,6 @@
 import type { Profile } from '@shared/types'
 import type { PageItem } from '../browser/controller'
+import { endOf } from '../documents/base'
 
 const MAX_SNAPSHOT = 26_000
 
@@ -114,10 +115,31 @@ const PERSONAL = new RegExp([
   'dates? (are you )?available', 'available (date|from|on)\\b', 'when (can|could|would) you (be )?(start|available|able to start)', 'when are you available',
   'years of', 'how many years', 'how long have you', '\\bgpa\\b', 'grade point',
   'date of birth', '\\bage\\b', '18 years', 'over 18', 'street address', 'address line', 'postal', 'zip code',
-  'previously (worked|employed|applied)', 'worked (for|at) ', 'related to', 'relative', 'non-?compete', 'how did you hear', 'referred'
+  'previously (worked|employed|applied)', 'worked (for|at) ', 'related to', 'relative', 'non-?compete', 'referred by', 'employee referral'
 ].join('|'), 'i')
 
 export const needsCandidateAnswer = (question: string): boolean => PERSONAL.test(question)
+
+/** A certificate's issuer typed as a school: only the profile's own education goes in Education. */
+export function certificateAsSchool(question: string, answer: string, profile: Profile): boolean {
+  if (!/school|institution|university|college/i.test(question)) return false
+  const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const value = key(answer)
+  if (!value || profile.education.some((e) => key(e.school) === value || key(e.school).includes(value))) return false
+  return profile.certifications.some((c) => [c.issuer, c.name].some((t) => key(t).split(/ and /).includes(value) || key(t) === value))
+}
+
+/** "Did you graduate?" answered Yes while every program in the profile ends in the future. */
+export function wrongGraduation(question: string, answer: string, profile: Profile, now = new Date()): boolean {
+  if (!/did you graduate|have you graduated|\bgraduated\?/i.test(question) || !/^\s*(yes|true)\b/i.test(answer)) return false
+  const month = now.getFullYear() * 12 + now.getMonth()
+  const ends = profile.education.map((e) => (/expected/i.test(e.dates) ? Infinity : endOf(e.dates)))
+  return ends.length > 0 && ends.every((end) => end > month)
+}
+
+/** "How did you hear about us?": the candidate chose to always answer with the first option. */
+export const isSourceQuestion = (question: string): boolean =>
+  /how did you (hear|learn|find out|find|come across)|where did you (hear|find|see|learn)|source of (this )?(application|applicant|referral)|(applicant|candidate|job|referral) source\b/i.test(question)
 
 /** Never typed by the app, whatever a page says. */
 const FORBIDDEN =
@@ -140,10 +162,24 @@ export function emptySections(page: string, profile: Profile): string[] {
     .map(([name]) => name)
 }
 
+const SECTIONS: [RegExp, (p: Profile) => unknown[]][] = [
+  [/work experience|employment|work history/i, (p) => p.experience], [/education/i, (p) => p.education],
+  [/language/i, (p) => p.languages], [/certification|licen[cs]e/i, (p) => p.certifications]
+]
+
+/** Sections such as Languages that still show only their Add button although the profile has entries for them. */
+export function unopenedSections(items: PageItem[], profile: Profile): string[] {
+  const opened = new Set(items.filter((i) => i.group && FILLABLE.includes(i.kind)).map((i) => i.group))
+  return [...new Set(items
+    .filter((i) => i.kind === 'button' && i.group && !i.disabled && /^add\b/i.test(i.label.trim()) && !/another/i.test(i.label) && !opened.has(i.group))
+    .filter((i) => SECTIONS.some(([name, entries]) => name.test(i.group!) && entries(profile).length))
+    .map((i) => i.group!.trim()))]
+}
+
 const FILLABLE = ['text', 'email', 'tel', 'url', 'number', 'date', 'month', 'textarea', 'select', 'combobox', 'radio']
 // Blank is normal for these.
 const RARELY_NEEDED =
-  /^search\b|middle (name|initial)|preferred (first |last )?name|nickname|maiden|former name|suffix|prefix|salutation|extension|\bfax\b|(address|street)( line)? ?[23]|apartment|\bunit\b|\bsuite\b|(secondary|alternate|other|home|work) (phone|email)|twitter|facebook|instagram|tiktok|referral code|promo/i
+  /^search\b|middle (name|initial)|preferred (first |last )?name|nickname|maiden|former name|suffix|prefix|salutation|extension|\bfax\b|(address|street)( line)? ?[23]|apartment|\bunit\b|\bsuite\b|(secondary|alternate|other|home|work) (phone|email)|twitter|facebook|instagram|tiktok|referral code|promo|(certification|certificate|licen[cs]e|credential) (number|no\b|id)|expir(y|ation)/i
 const PLACEHOLDER = /^\W*(please )?(select|choose|no selection|none selected)\b.{0,20}$/i
 
 /** Fields to fill in that were not on the page before, such as follow-up questions. */
@@ -156,10 +192,19 @@ export const newFields = (before: PageItem[], after: PageItem[]): PageItem[] => 
 export function blankFields(items: PageItem[]): string[] {
   const answered = new Set(items.filter((i) => i.kind === 'radio' && i.checked).map((i) => i.group))
   const blank = items.filter((i) => i.ref && !i.disabled && FILLABLE.includes(i.kind) &&
-    (i.kind === 'radio' ? i.group && !answered.has(i.group) : !i.value || PLACEHOLDER.test(i.value)))
+    (i.kind === 'radio' ? i.group && !answered.has(i.group) : !i.value || PLACEHOLDER.test(i.value) ||
+      (/degree|major|discipline|field of study|program/i.test(`${i.group ?? ''} ${i.label}`) && /^(n\/?a|none|not applicable)$/i.test(i.value.trim()))))
   const names = blank.map((i) => (i.kind === 'radio' ? i.group! : i.label || i.group || '').trim() || (i.required ? `Field with no readable name [${i.ref}]` : ''))
   return [...new Set(names)].filter((n) => n && !RARELY_NEEDED.test(n) && !COVER_LETTER.test(n) && !isForbiddenField(n))
 }
+
+/** A resume section heading inside one answer: a site's "autofill from resume" copied too much. */
+const RESUME_HEADING = /(^|\s)(PROJECTS|EDUCATION|CERTIFICATIONS|LANGUAGES & TECHNOLOGIES|WORK EXPERIENCE|EXPERIENCE|SKILLS)(\s|$)/
+
+/** Text fields that hold pieces of the resume beyond their own entry. */
+export const spilledFields = (items: PageItem[]): string[] => [...new Set(items
+  .filter((i) => i.ref && !i.disabled && ['text', 'textarea'].includes(i.kind) && i.value && i.value.length > 80 && RESUME_HEADING.test(i.value))
+  .map((i) => (i.label || i.group || `Field ${i.ref}`).trim()))]
 
 const COVER_LETTER = /cover(ing)? ?letter|motivation(al)? letter|letter of (interest|motivation)/i
 

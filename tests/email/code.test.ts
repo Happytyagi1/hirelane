@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { extractCode } from '../../src/main/email/code'
 import { pollForCode, relatesTo } from '../../src/main/email/verification'
+import { verificationLink } from '../../src/main/email/code'
 import { ALL, config, FakeTransport, mail } from './helpers'
 
 describe('extractCode', () => {
@@ -79,5 +80,20 @@ describe('pollForCode', () => {
     expect(await pollForCode(flaky, config, 'Acme', since, 5000, undefined, 5)).toBe('555555')
     const refused = async () => Promise.reject(Object.assign(new Error('x'), { authenticationFailed: true }))
     await expect(pollForCode(refused, config, 'Acme', since, 5000)).rejects.toThrow(/app password/)
+  })
+})
+
+describe('verificationLink', () => {
+  const links = [
+    { url: 'https://td.wd3.myworkdayjobs.com/en-US/TD/activate/abc123', text: 'Verify Account' },
+    { url: 'https://www.td.com/privacy', text: 'Privacy' },
+    { url: 'https://td.wd3.myworkdayjobs.com/unsubscribe', text: 'Unsubscribe' }
+  ]
+  it('finds the verify link in a verification email', () => {
+    expect(verificationLink('Verify your candidate account', 'Click below to verify your account.', links)).toBe(links[0]!.url)
+  })
+  it('ignores other emails and other links', () => {
+    expect(verificationLink('Thanks for applying', 'We received your application.', links)).toBeNull()
+    expect(verificationLink('Please confirm', 'Confirm your email.', links.slice(1))).toBeNull()
   })
 })

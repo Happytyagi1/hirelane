@@ -194,6 +194,21 @@ export class BrowserController {
     return this.run(frame, `fill(${n}, ${JSON.stringify(value)})`)
   }
 
+  /** Types like a person, for sites that ignore text set by script. */
+  async type(ref: string, value: string): Promise<string> {
+    const { frame, n } = this.resolve(ref)
+    await this.run(frame, `focusText(${n})`)
+    this.wc.focus()
+    await this.wc.insertText(value)
+    await sleep(100)
+    return this.run<string>(frame, `leave(${n})`)
+  }
+
+  isDisabled(ref: string): Promise<boolean> {
+    const { frame, n } = this.resolve(ref)
+    return this.run(frame, `isDisabled(${n})`)
+  }
+
   fillPassword(ref: string, value: string): Promise<string> {
     const { frame, n } = this.resolve(ref)
     return this.run(frame, `password(${n}, ${JSON.stringify(value)})`)

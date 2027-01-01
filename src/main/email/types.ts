@@ -32,6 +32,8 @@ export interface MailTransport {
   /** IMAP searches by day, so a few older messages may be included. */
   envelopes(folder: MailFolder, since: Date): Promise<Envelope[]>
   text(envelope: Envelope): Promise<string>
+  /** Links in the message with their words, for verification emails. */
+  links?(envelope: Envelope): Promise<{ url: string; text: string }[]>
   close(): Promise<void>
 }
 

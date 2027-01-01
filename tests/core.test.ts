@@ -7,7 +7,7 @@ vi.mock('electron', () => ({}))
 
 import { isPrivateHost, isWebLink } from '../src/main/net'
 import {
-  asData, betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
+  asData, betterDegree, blankFields, emptySections, spilledFields, unopenedSections, isSourceQuestion, wrongGraduation, certificateAsSchool, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
 } from '../src/main/agent/format'
 import { Store, urlKey } from '../src/main/store'
 import { extractLinks, isLinkedIn } from '../src/main/ipc'
@@ -18,7 +18,7 @@ describe('questions only the candidate can answer', () => {
   it.each([
     'Are you legally authorized to work in Canada?', 'Will you now or in the future require sponsorship?', 'Desired salary', 'Desired Pay', 'Date Available', 'When can you start?',
     'Gender', 'Race / Ethnicity', 'Are you a protected veteran?', 'Earliest start date', 'Are you willing to relocate?',
-    'How many years of Python experience do you have?', 'Postal code', 'How did you hear about us?'
+    'How many years of Python experience do you have?', 'Postal code', 'Were you referred by an employee?'
   ])('%s', (q) => expect(needsCandidateAnswer(q)).toBe(true))
 
   it.each(['First name', 'Email', 'Phone', 'LinkedIn profile', 'Why do you want to work here?', 'School', 'Language', 'Project manager name', 'City'])(
@@ -240,4 +240,55 @@ describe('store', () => {
     store.saveAnswer('Need sponsorship?', 'Yes')
     expect(store.answers().map((a) => a.answer)).toEqual(['Yes'])
   })
+})
+
+it('spots a description a site filled with the whole resume', () => {
+  const dump = 'Taught C, C++, and Python fundamentals and libraries to students Guided students PROJECTS Hirelane | Electron, React | GitHub December 2026 Built a Windows app'
+  expect(spilledFields([
+    { ref: 'f0e1', kind: 'textarea', label: 'Role Description', value: dump },
+    { ref: 'f0e2', kind: 'textarea', label: 'Other', value: 'Taught C, C++, and Python fundamentals and libraries to students in weekly lab sessions at the college' },
+    { ref: 'f0e3', kind: 'text', label: 'Title', value: 'Programming Lab Assistant' }
+  ])).toEqual(['Role Description'])
+})
+
+it('spots sections left at their Add button although the profile has entries', () => {
+  const page = [
+    { ref: 'f0e1', kind: 'button', label: 'Add', group: 'Certifications' },
+    { ref: 'f0e2', kind: 'button', label: 'Add', group: 'Languages' },
+    { ref: 'f0e3', kind: 'button', label: 'Add', group: 'Websites' },
+    { ref: 'f0e4', kind: 'button', label: 'Add Another', group: 'Education' }
+  ]
+  const person = { experience: [], education: [{}], languages: [{ name: 'English', level: 'Fluent' }], certifications: [{}] }
+  expect(unopenedSections(page, person as never)).toEqual(['Certifications', 'Languages'])
+  expect(unopenedSections([...page, { ref: 'f0e5', kind: 'combobox', label: 'Language', group: 'Languages' }], person as never)).toEqual(['Certifications'])
+})
+
+it('knows "how did you hear about us" questions', () => {
+  for (const q of ["How did you hear about TD's job posting?", 'How did you hear about us?*', 'Where did you find this job?', 'Applicant Source']) expect(isSourceQuestion(q)).toBe(true)
+  for (const q of ['Were you referred by an employee?', 'Why do you want to work here?', 'Source code link']) expect(isSourceQuestion(q)).toBe(false)
+})
+
+it('does not let a future program count as graduated', () => {
+  const student = { education: [{ dates: 'January 2025 - April 2027 (expected)' }] } as never
+  const done = { education: [{ dates: 'September 2020 - May 2024' }] } as never
+  expect(wrongGraduation('Did you Graduate? *', 'Yes', student)).toBe(true)
+  expect(wrongGraduation('Did you Graduate? *', 'No', student)).toBe(false)
+  expect(wrongGraduation('Did you Graduate? *', 'Yes', done)).toBe(false)
+  expect(wrongGraduation('Degree', 'Yes', student)).toBe(false)
+})
+
+it('keeps certificates out of Education', () => {
+  const p = { education: [{ school: 'Conestoga College' }], certifications: [{ name: 'Deep Learning Specialization', issuer: 'DeepLearning.AI' }, { name: 'ML', issuer: 'DeepLearning.AI and Stanford Online' }] } as never
+  expect(certificateAsSchool('School or Institution *', 'DeepLearning.AI', p)).toBe(true)
+  expect(certificateAsSchool('School or Institution *', 'Stanford Online', p)).toBe(true)
+  expect(certificateAsSchool('School or Institution *', 'Conestoga College', p)).toBe(false)
+  expect(certificateAsSchool('Certification', 'DeepLearning.AI', p)).toBe(false)
+})
+
+it('counts a degree left on N/A as blank', () => {
+  expect(blankFields([
+    { ref: 'f0e1', kind: 'select', label: 'Degree *', value: 'N/A' },
+    { ref: 'f0e2', kind: 'text', label: 'Major/Discipline *', value: '' },
+    { ref: 'f0e3', kind: 'select', label: 'Security clearance', value: 'N/A' }
+  ])).toEqual(['Degree *', 'Major/Discipline *'])
 })

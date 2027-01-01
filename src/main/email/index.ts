@@ -32,7 +32,7 @@ export function syncMailbox(config: EmailConfig, store: SyncStore, claude: Claud
 }
 
 /**
- * Newest one-time sign-in/verification code received since `since` whose sender
+ * Newest one-time sign-in/verification code, or verification link (starting with https://), received since `since` whose sender
  * or subject relates to `hint` (site or company); polls up to timeoutMs.
  * Null on timeout or abort. Throws a readable error if the login is refused.
  */

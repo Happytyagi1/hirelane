@@ -126,7 +126,18 @@
       const text = words(group.querySelector('legend')) || ownLabel(group)
       if (text) return text
     }
-    return nearbyQuestion(el)
+    return nearbyQuestion(el) || questionAbove(el)
+  }
+  // Radio buttons whose question is plain text above the whole set of options.
+  const questionAbove = (el) => {
+    if (el.type !== 'radio' || !el.name) return ''
+    const root = el.getRootNode()
+    const all = [...root.querySelectorAll('input[type=radio]')].filter((r) => r.name === el.name)
+    let block = el.parentElement
+    while (block && block !== document.body && !all.every((r) => block.contains(r))) block = block.parentElement
+    if (!block || block === document.body || block.tagName === 'FORM') return ''
+    const text = textBefore(block)
+    return text && !isExample(text) ? text : ''
   }
   // For pages that put the question in plain text above the field, unconnected to it.
   const textBefore = (el) => {
@@ -448,7 +459,7 @@
   }
 
   const fill = (n, value) => act(n, async (el) => {
-    if (el.type === 'password') throw new Error('Use fill_password for password fields.')
+    if (el.type === 'password') throw new Error('Use fill_password for password fields. For a box that wants the emailed code, use get_email_code first.')
     if (isFile(el)) throw new Error('Use upload_document for file fields.')
     if (isCheck(el)) {
       const want = !/^(false|no|off|unchecked)$/i.test(value)
@@ -495,6 +506,15 @@
     snapshot, text, fill,
     describe: (n) => describe(get(n)),
     click: (n) => act(n, async (el) => { press(el); return labelOf(el) }),
+    // For real typing: focus the box and select what it holds, so typed text replaces it.
+    focusText: (n) => act(n, async (el) => {
+      el.focus()
+      if (typeof el.select === 'function') el.select()
+      else document.execCommand('selectAll')
+      return ''
+    }),
+    leave: (n) => { const el = get(n); el.blur(); return String(el.value ?? el.textContent ?? '') },
+    isDisabled: (n) => { const el = get(n); return !!(el.disabled || el.getAttribute('aria-disabled') === 'true') },
     point: (n) => act(n, async (el) => {
       const r = el.getBoundingClientRect()
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 }

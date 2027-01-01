@@ -12,7 +12,7 @@ import type { LogFile } from '../logs'
 import { isPrivateHost } from '../net'
 import type { Store } from '../store'
 import {
-  asData, betterDegree, blankFields, emptySections, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
+  asData, betterDegree, blankFields, emptySections, spilledFields, unopenedSections, isSourceQuestion, wrongGraduation, certificateAsSchool, formatSnapshot, isForbiddenField, looksLikeFinalSubmit, movesOn, needsCandidateAnswer, newFields, offersCoverLetter, offersResume, pageContains, pageIsGone, pageUpdate, siteChange, skipsResume, withReported
 } from './format'
 import { firstMessage, SYSTEM } from './prompt'
 import { toolDefinitions, TOOLS, type ToolInput, type ToolName } from './tools'
@@ -86,6 +86,10 @@ export class ApplicationRun {
   private resume: 'missing' | 'reported' | 'settled' = 'missing'
   /** What Claude was already told is missing. Each gap is pointed out once. */
   private reminded = new Set<string>()
+  /** Codes read from the candidate's email, which may be typed into a password-style box. */
+  private emailCodes = new Set<string>()
+  /** Text typed into boxes, to type again with real keys if the site did not notice it. */
+  private typed = new Map<string, string>()
 
   constructor(private app: Application, private ctx: RunContext) {}
 
@@ -318,6 +322,8 @@ export class ApplicationRun {
         ctx.log('info', 'Waiting for the code in your email')
         const code = await ctx.emailCode(`${new URL(browser.state().url).host} ${this.posting.company}`, this.startedAt)
         ctx.file.hide(code)
+        if (code?.startsWith('https://')) return this.openEmailLink(code)
+        if (code) this.emailCodes.add(code)
         return code ? `Code: ${code}` : 'No code arrived. Use handoff so the candidate can enter it.'
       }
       case 'ask_user':
@@ -373,6 +379,12 @@ export class ApplicationRun {
         }
         this.checkField(`${item.group ?? ''} ${item.label}`, field.answer_id)
         if (isOption && field.value === 'true' && skipsResume(item.label)) throw new Error(KEEP_RESUME)
+        if (!isOption && certificateAsSchool(question, field.value, this.ctx.profile)) {
+          throw new Error('That is where a certification came from, not a school. Education takes only the profile\'s education entries; remove this row, and put certifications in a Certifications section if the form has one.')
+        }
+        if (wrongGraduation(question, isOption ? (field.value === 'true' ? item.label : 'no') : field.value, this.ctx.profile)) {
+          throw new Error('The candidate has not graduated: the program ends in the future. Choose No, and Yes for "currently pursuing".')
+        }
         const isList = item.kind === 'select' || item.kind === 'combobox'
         const degree = isList && betterDegree(`${item.group ?? ''} ${item.label}`, field.value, item.options, this.ctx.profile)
         // Without a list of options this is only a suggestion, so it is made once.
@@ -381,8 +393,12 @@ export class ApplicationRun {
           throw new Error(`Choose "${degree}": it is the closest match to the candidate's diploma.`)
         }
         const choices = isList && !item.options?.includes(field.value) ? field.value.split(' | ').map((c) => c.trim()).filter(Boolean) : []
-        const now = choices.length > 1 ? await this.chooseAll(field.ref, choices) : await browser.fill(field.ref, field.value)
+        // Some sites hide a passcode box like a password. Only a code from the email goes there.
+        const code = item.kind === 'password' && this.emailCodes.has(field.value.replace(/[\s-]/g, ''))
+        const now = code ? (await browser.fillPassword(field.ref, field.value.replace(/[\s-]/g, '')), field.value)
+          : choices.length > 1 ? await this.chooseAll(field.ref, choices) : await browser.fill(field.ref, field.value)
         const value = isOption ? (now === 'true' ? item.label : '') : now
+        if (['text', 'email', 'tel', 'url', 'number', 'textarea'].includes(item.kind) && now) this.typed.set(field.ref, now)
         if (value) this.filled.set(question, value)
         else this.filled.delete(question)
         log('fill', `${short(question, 60)}: ${short(value || 'cleared', 60)}`)
@@ -480,12 +496,28 @@ export class ApplicationRun {
     }
     this.ctx.file.write(`  pressing ${item.group && item.group !== item.label ? `${item.group} > ` : ''}${item.label || '(no label)'} [${item.kind}]`)
     log('click', short(item.label || 'button', 60))
+    if (await browser.isDisabled(ref).catch(() => false)) await this.retype()
     await browser.click(ref, real_mouse)
     if (!submits) return this.look()
     const reacted = await this.submitReaction(before)
     this.stuckOn = reacted ? null : before
     await this.picture('after submit')
     return `${reacted ? '' : 'The page has not reacted to Submit yet. Do not press it again unless you can see it was not sent.\n'}${await this.look()}\n<page_text>\n${asData((await browser.text()).slice(0, 5000))}\n</page_text>`
+  }
+
+  /**
+   * A button that stays disabled after the boxes were filled usually means the site did not
+   * notice text set by script. Typing it again with real keys wakes the form up.
+   */
+  private async retype(): Promise<void> {
+    const { browser, file } = this.ctx
+    const present = new Set((await browser.items()).map((i) => i.ref))
+    const again = [...this.typed].filter(([ref]) => present.has(ref))
+    for (const [ref, value] of again) await browser.type(ref, value).catch((err: Error) => file.write(`  could not type into ${ref}`, err.message))
+    if (again.length) {
+      file.write(`  typed ${again.length} fields again with real keys, because the button was disabled`)
+      await browser.settle()
+    }
   }
 
   /** Sites can take many seconds to answer Submit. Waiting here is free, and Claude is not left to guess and press it twice. */
@@ -513,6 +545,16 @@ export class ApplicationRun {
 
     const sections = submits ? fresh(emptySections(await browser.text(), profile)) : []
     if (sections.length) gaps.push(`The profile has entries for these blank sections: ${sections.join(', ')}. Go back and fill them.`)
+    const unopened = fresh(unopenedSections(items, profile).map((s) => `add:${s}`)).map((s) => s.slice(4))
+    if (unopened.length) {
+      gaps.push(`These sections still show only an Add button, but the profile has entries for them: ${unopened.join(', ')}. ` +
+        'Press Add and fill one entry for each profile entry.')
+    }
+    const spilled = fresh(spilledFields(items).map((f) => `spilled:${f}`)).map((f) => f.slice(8))
+    if (spilled.length) {
+      gaps.push(`These fields hold text the site copied from the whole resume, such as other sections: ${spilled.map((f) => `"${short(f, 100)}"`).join(', ')}. ` +
+        'Replace each with only its own entry\'s bullets from the profile, one per line, in the profile\'s words.')
+    }
     const fields = fresh(blankFields(items))
     if (fields.length) {
       gaps.push(`These fields are blank: ${fields.slice(0, 25).map((f) => `"${short(f, 100)}"`).join(', ')}. ` +
@@ -565,22 +607,48 @@ export class ApplicationRun {
     }
   }
 
+  /** A "verify your email" link, opened only when it leads back to the site being applied on. */
+  private async openEmailLink(url: string): Promise<string> {
+    const { browser, log } = this.ctx
+    const site = (host: string) => host.toLowerCase().split('.').slice(-2).join('.')
+    const here = new URL(browser.state().url).hostname
+    const there = new URL(url).hostname
+    if (site(here) !== site(there)) return `The email has a verification link to ${there}, another site. Use handoff so the candidate can open it.`
+    this.assertPublic(url)
+    log('navigate', `Opening the verification link from your email`)
+    await browser.goto(url)
+    return `Opened the verification link from the email. Sign in again if the page asks.\n${await this.look()}`
+  }
+
   private async fillPassword({ refs, username }: ToolInput<'fill_password'>): Promise<string> {
     const { browser, store, log, encrypt, decrypt } = this.ctx
     const host = browser.hostOf(refs[0]!)
     if (refs.some((ref) => browser.hostOf(ref) !== host)) throw new Error('Those fields belong to different sites.')
+    for (const ref of refs) {
+      const { label, group } = await browser.describe(ref)
+      if (/pass ?code|\bcode\b|\botp\b|one[- ]time|verification/i.test(`${group ?? ''} ${label}`) && !/password/i.test(label)) {
+        throw new Error(`"${short(label, 60)}" is for the emailed code, not the password. Use get_email_code, then fill_form with the code.`)
+      }
+    }
     const saved = store.loginSecret(host)
     // The prefix satisfies the usual upper/lower/digit/symbol rules.
     const password = saved ? decrypt(saved) : `Hl7!${randomBytes(12).toString('base64url')}`
     this.ctx.file.hide(password)
     if (!saved) store.saveLogin(host, username, encrypt(password))
-    for (const ref of refs) await browser.fillPassword(ref, password)
+    for (const ref of refs) {
+      await browser.fillPassword(ref, password)
+      // Sign-up forms often check the password only as it is typed, so type it like a person too.
+      await browser.type(ref, password).catch(() => {})
+    }
     log('fill', saved ? `Saved password for ${host}` : `New password for ${host}, kept in Settings`)
     return saved ? 'Filled with the saved password for this site.' : 'Filled with a new password, saved for this site.'
   }
 
-  private async askUser({ questions }: ToolInput<'ask_user'>): Promise<string> {
+  private async askUser({ questions: all }: ToolInput<'ask_user'>): Promise<string> {
     const { ctx } = this
+    const questions = all.filter((q) => !isSourceQuestion(q.text))
+    const source = all.length > questions.length ? 'Do not ask how they heard about the job: choose the first real option in the list yourself.' : ''
+    if (!questions.length) return source
     const asked = questions.map(({ remember, ...q }) => ({
       ...q,
       id: randomUUID().slice(0, 8),
@@ -597,7 +665,7 @@ export class ApplicationRun {
       if (answer.remember) ctx.store.saveAnswer(q.text, answer.value)
       ctx.log('answer', `${short(q.text, 60)} ${short(answer.value, 60)}`)
       return `[${q.id}] ${q.text} => ${answer.value}`
-    }).join('\n')
+    }).concat(source ? [source] : []).join('\n')
   }
 
   /** "Submitted" counts only with proof from the page, or the candidate's word. */

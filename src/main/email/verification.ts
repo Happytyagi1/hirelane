@@ -1,4 +1,4 @@
-import { extractCode } from './code'
+import { extractCode, verificationLink } from './code'
 import { explainMailError, isAuthError } from './errors'
 import { atsFamily, domainOf } from './senders'
 import { containsWords, squash, stripLegalSuffix } from './text'
@@ -41,8 +41,12 @@ async function checkOnce(transport: MailTransport, hint: string, since: Date, ch
   }
   const newestFirst = [...fresh.values()].sort((a, b) => b.receivedAt.getTime() - a.receivedAt.getTime() || b.uid - a.uid)
   for (const mail of newestFirst) {
-    const code = extractCode(mail.subject, await transport.text(mail))
+    const text = await transport.text(mail)
+    const code = extractCode(mail.subject, text)
     if (code) return code
+    // Some sites send a link instead of a code.
+    const link = transport.links ? verificationLink(mail.subject, text, await transport.links(mail)) : null
+    if (link) return link
     checked.add(mail.id)
   }
   return null

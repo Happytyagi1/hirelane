@@ -1,3 +1,14 @@
+const VERIFY = /verif|confirm|activat|validat/i
+const NOT_IT = /unsubscribe|privacy|preferences|help|support|terms|policy|facebook|linkedin|twitter|instagram|youtube|glassdoor|mailto:/i
+
+/** The link that verifies an email address, from a message about verifying it, or null. */
+export function verificationLink(subject: string, body: string, links: { url: string; text: string }[]): string | null {
+  if (!VERIFY.test(`${subject}\n${body}`)) return null
+  const ok = links.filter((l) => /^https:\/\//i.test(l.url) && !NOT_IT.test(`${l.url} ${l.text}`))
+  const unique = [...new Set(ok.map((l) => l.url))]
+  return ok.find((l) => VERIFY.test(l.text))?.url ?? ok.find((l) => VERIFY.test(l.url))?.url ?? (unique.length === 1 ? unique[0]! : null)
+}
+
 const KEYWORD = /\b(code|passcode|otp|pin|verify|verification|one[- ]time|security)\b/gi
 const REACH = 140
 

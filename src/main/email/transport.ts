@@ -35,6 +35,17 @@ function toEnvelope(message: FetchMessageObject, folder: MailFolder): Envelope {
   return { uid: message.uid, folder, id, fromName: from?.name ?? '', fromAddress, subject, receivedAt }
 }
 
+/** Every link in a message, with the words it is shown as. */
+export async function readLinks(source: Buffer): Promise<{ url: string; text: string }[]> {
+  const mail = await simpleParser(source, { skipImageLinks: true, skipTextToHtml: true, maxHtmlLengthToParse: MAX_SOURCE })
+  const links: { url: string; text: string }[] = []
+  for (const m of String(mail.html || '').matchAll(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    links.push({ url: m[1]!.replace(/&amp;/gi, '&').trim(), text: htmlToText(m[2]!).replace(/\s+/g, ' ').trim() })
+  }
+  for (const m of (mail.text ?? '').matchAll(/https?:\/\/[^\s<>"')\]]+/gi)) links.push({ url: m[0], text: '' })
+  return links
+}
+
 async function readText(source: Buffer): Promise<string> {
   const mail = await simpleParser(source, { skipImageLinks: true, skipTextToHtml: true, maxHtmlLengthToParse: MAX_SOURCE })
   const plain = tidy(mail.text ?? '')
@@ -110,6 +121,12 @@ export async function openImap(config: EmailConfig, tls?: ConnectionOptions): Pr
       if (current !== envelope.folder.path) await examine(envelope.folder.path)
       const message = await client.fetchOne(String(envelope.uid), { source: { maxLength: MAX_SOURCE } }, { uid: true })
       return message && message.source ? readText(message.source) : ''
+    },
+
+    async links(envelope) {
+      if (current !== envelope.folder.path) await examine(envelope.folder.path)
+      const message = await client.fetchOne(String(envelope.uid), { source: { maxLength: MAX_SOURCE } }, { uid: true })
+      return message && message.source ? readLinks(message.source) : []
     },
 
     async close() {

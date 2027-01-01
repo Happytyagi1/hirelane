@@ -61,7 +61,7 @@ export const TOOLS = {
     })
   },
   get_email_code: {
-    description: 'Wait up to 90 seconds for the verification code the site just emailed.',
+    description: 'Wait up to 90 seconds for the verification code or link the site just emailed. A link is opened for you.',
     input: z.object({})
   },
   ask_user: {

@@ -24,7 +24,7 @@ export function formatDates(dates: string): string {
 }
 
 /** Months since year 0 of the last date mentioned; "Present" sorts first, unknown last. */
-function endOf(dates: string): number {
+export function endOf(dates: string): number {
   const end = formatDates(dates).split(' - ').pop() ?? ''
   if (/present|current|now|ongoing|progress/i.test(end)) return Infinity
   const year = /\d{4}/.exec(end)

@@ -25,7 +25,7 @@ Projects and experience:
 - Refer to everything by its id. Pick the 4 or 5 projects most relevant to the role, most relevant first, with 2 or 3 bullets each, strongest first. Include every experience entry.
 - For each bullet, text is your rewording: lightly change it so it uses the posting's own terms where they are true. To keep a bullet as it is, return an empty text and do not copy it.
 - A reworded bullet states only what the original states: same facts, same numbers with their units, no new technology, tool, scale or result. If in doubt, keep the original.
-- Start each bullet with an active verb. Keep its number. Never write "we" or "our". No em dashes. No longer than the original.
+- Start each bullet with an active verb in the same tense as the original: "Built" stays "Built", never "Build". Keep its number. Never write "we" or "our". No em dashes. No longer than the original.
 - Prefer bullets that contain a number.
 Skills:
 - 4 to 6 groups, most relevant to the role first, at most 10 items each, most relevant first.

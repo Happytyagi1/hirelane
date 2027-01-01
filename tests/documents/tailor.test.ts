@@ -7,6 +7,13 @@ import { acceptReword } from '../../src/main/documents/validate'
 import { fakeClaude, posting, profile } from './fixture'
 
 describe('acceptReword', () => {
+  it('keeps the tense of the original', () => {
+    expect(acceptReword('Taught C and Python to students', 'Teach C and Python to students', [], [])).toBe(false)
+    expect(acceptReword('Built a desktop app in Electron', 'Build a desktop app in Electron', ['Electron'], [])).toBe(false)
+    expect(acceptReword('Shipped a movie recommender', 'Delivered a movie recommender', [], [])).toBe(true)
+    expect(acceptReword('Set up C environments for students', 'Set up C development environments for students', [], [])).toBe(true)
+  })
+
   const source = 'Cut the slowest query from 1,800 ms to 90 ms by adding 3 indexes and batching reads.'
   const accept = (text: string, vocabulary = ['Kubernetes', 'PostgreSQL', 'Go']): boolean =>
     acceptReword(source, text, ['PostgreSQL', 'Node.js'], vocabulary)
