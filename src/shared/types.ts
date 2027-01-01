@@ -302,9 +302,6 @@ export interface Settings {
   /** Whether there is a key for the selected model. */
   hasApiKey: boolean
   hasClaudeKey: boolean
-  hasGeminiKey: boolean
-  /** More keys, each applying to one more job at the same time. The keys stay in the main process. */
-  extraKeys: ExtraKey[]
   reviewBeforeSubmit: boolean
   noResponseDays: number
   emailAddress: string
@@ -315,19 +312,10 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark'
 }
 
-export interface ExtraKey {
-  id: string
-  model: string
-}
-
-export type SettingsPatch = Partial<Omit<Settings, 'hasApiKey' | 'hasClaudeKey' | 'hasGeminiKey' | 'hasEmailPassword' | 'extraKeys'>> & {
+export type SettingsPatch = Partial<Omit<Settings, 'hasApiKey' | 'hasClaudeKey' | 'hasEmailPassword'>> & {
   /** Write-only. Stored encrypted with Windows DPAPI; an empty string removes it. */
   apiKey?: string
-  geminiKey?: string
   emailPassword?: string
-  /** One more key for one more lane. */
-  addKey?: { model: string; key: string }
-  removeKey?: string
 }
 
 export interface TestResult {

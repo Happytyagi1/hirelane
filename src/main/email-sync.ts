@@ -60,7 +60,7 @@ export class EmailSync {
       const { store } = this
       const apiKey = this.settings.aiKey()
       const { model } = this.settings.get()
-      const claude = apiKey ? createClaude(aiClient(model, apiKey), model) : null
+      const claude = apiKey ? createClaude(aiClient(apiKey), model) : null
       const startedAt = new Date().toISOString()
       const result = await syncMailbox(config, {
         applications: () => store.applications().filter((a) => a.appliedAt),

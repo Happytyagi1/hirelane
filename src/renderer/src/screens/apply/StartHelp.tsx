@@ -18,7 +18,7 @@ export function SetupKeyCard() {
       <KeyRound size={18} aria-hidden />
       <div>
         <h3>Add your API key</h3>
-        <p>Claude or Gemini needs it to read postings and fill in forms. Gemini has a free tier.</p>
+        <p>Claude needs it to read postings and fill in forms. Claude Haiku costs about 1 to 4 cents a job.</p>
       </div>
       <button className="btn primary" onClick={() => go('settings')}>Open settings</button>
     </div>

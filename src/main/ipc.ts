@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { app, clipboard, dialog, ipcMain, nativeTheme, shell, type BrowserWindow } from 'electron'
 import { API_METHODS, type AddLinksResult, type Api } from '@shared/api'
 import { APPLIED_STATUSES, PENDING_STATUSES } from '@shared/types'
-import { aiClient, providerName } from './ai'
+import { aiClient } from './ai'
 import { explainClaudeError } from './claude'
 import { baseResume, resumeToPdf } from './documents'
 import type { EmailSync } from './email-sync'
@@ -150,18 +150,18 @@ export function registerApi(deps: Deps): void {
       nativeTheme.themeSource = saved.theme
       if (['emailAddress', 'emailPassword', 'imapHost', 'imapPort', 'emailSyncMinutes'].some((k) => k in patch)) email.start()
       if ('noResponseDays' in patch) pushApplications()
-      if (['addKey', 'removeKey', 'model', 'apiKey', 'geminiKey'].some((k) => k in patch)) engine.sync()
+      if (['model', 'apiKey'].some((k) => k in patch)) engine.sync()
       return saved
     },
     testClaude: async () => {
       const apiKey = settings.aiKey()
       const { model: id } = settings.get()
-      if (!apiKey) return { ok: false, message: `Add your ${providerName(id)} API key first.` }
+      if (!apiKey) return { ok: false, message: 'Add your Claude API key first.' }
       try {
-        const model = await aiClient(id, apiKey).models.retrieve(id)
+        const model = await aiClient(apiKey).models.retrieve(id)
         return { ok: true, message: `Connected. Using ${model.display_name}.` }
       } catch (err) {
-        return { ok: false, message: explainClaudeError(err, providerName(id)) }
+        return { ok: false, message: explainClaudeError(err) }
       }
     },
     testEmail: async () => email.test(),

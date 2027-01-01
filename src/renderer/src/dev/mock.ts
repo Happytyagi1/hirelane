@@ -24,7 +24,7 @@ export function installMock(): void {
   const activity = empty ? [] : data.activity()
   let email = { connected: !empty, syncing: false, lastSyncAt: empty ? null : data.ago(0.1), error: null as string | null }
   let settings: Settings = {
-    model: 'claude-opus-5-5', hasApiKey: !empty, hasClaudeKey: !empty, hasGeminiKey: false, extraKeys: [], reviewBeforeSubmit: false, noResponseDays: 14,
+    model: 'claude-opus-5-5', hasApiKey: !empty, hasClaudeKey: !empty, reviewBeforeSubmit: false, noResponseDays: 14,
     emailAddress: empty ? '' : 'alex.rivera@example.com', imapHost: 'imap.gmail.com', imapPort: 993,
     hasEmailPassword: !empty, emailSyncMinutes: 15, theme: (params.get('theme') as Settings['theme']) ?? 'system'
   }

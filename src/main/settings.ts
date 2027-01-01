@@ -1,14 +1,11 @@
-import { randomUUID } from 'node:crypto'
 import { safeStorage } from 'electron'
 import type { Settings, SettingsPatch } from '@shared/types'
 import type { Store } from './store'
 
-import { keyName } from './ai'
-
-type Stored = Omit<Settings, 'hasApiKey' | 'hasClaudeKey' | 'hasGeminiKey' | 'hasEmailPassword'>
+type Stored = Omit<Settings, 'hasApiKey' | 'hasClaudeKey' | 'hasEmailPassword'>
 
 const DEFAULTS: Stored = {
-  model: 'claude-opus-5-5', extraKeys: [], reviewBeforeSubmit: false, noResponseDays: 14,
+  model: 'claude-opus-5-5', reviewBeforeSubmit: false, noResponseDays: 14,
   emailAddress: '', imapHost: 'imap.gmail.com', imapPort: 993, emailSyncMinutes: 15, theme: 'system'
 }
 
@@ -23,58 +20,50 @@ export class SettingsStore {
 
   constructor(private store: () => Store) { this.value = DEFAULTS }
 
-  load(): void { this.value = { ...DEFAULTS, ...JSON.parse(this.store().get('settings') ?? '{}') } }
+  load(): void {
+    const { extraKeys: _, ...saved } = JSON.parse(this.store().get('settings') ?? '{}')
+    this.value = { ...DEFAULTS, ...saved }
+    // Gemini is no longer offered.
+    if (!this.value.model.startsWith('claude-')) this.value.model = 'claude-haiku-5-5'
+  }
 
   get(): Settings {
     return {
-      ...this.value, hasApiKey: !!this.aiKey(), hasClaudeKey: !!this.secret('apiKey'), hasGeminiKey: !!this.secret('geminiKey'),
+      ...this.value, hasApiKey: !!this.aiKey(), hasClaudeKey: !!this.aiKey(),
       hasEmailPassword: !!this.secret('emailPassword')
     }
   }
 
-  /** The key for the selected model's provider. */
   aiKey(): string | null {
-    return this.secret(keyName(this.value.model))
+    return this.secret('apiKey')
   }
 
-  /** The main lane first, then one for each extra key that is still saved. */
+  /** One lane: the Claude key. */
   lanes(): { id: string; model: string }[] {
-    return [{ id: 'main', model: this.value.model }, ...this.value.extraKeys.filter((k) => this.secret(`lane:${k.id}`))]
+    return [{ id: 'main', model: this.value.model }]
   }
 
-  laneModel(id: string): string {
-    return this.value.extraKeys.find((k) => k.id === id)?.model ?? this.value.model
+  laneModel(_id: string): string {
+    return this.value.model
   }
 
-  laneKey(id: string): string | null {
-    return id === 'main' ? this.aiKey() : this.secret(`lane:${id}`)
+  laneKey(_id: string): string | null {
+    return this.aiKey()
   }
 
-  secret(name: 'apiKey' | 'geminiKey' | 'emailPassword' | `lane:${string}`): string | null {
+  secret(name: 'apiKey' | 'emailPassword'): string | null {
     const saved = this.store().get(`secret:${name}`)
     if (saved) {
       try { return decrypt(Buffer.from(saved, 'base64')) } catch { return null }
     }
-    return (name === 'apiKey' ? process.env['ANTHROPIC_API_KEY'] : name === 'geminiKey' ? process.env['GEMINI_API_KEY'] : null) ?? null
+    return (name === 'apiKey' ? process.env['ANTHROPIC_API_KEY'] : null) ?? null
   }
 
-  save({ apiKey, geminiKey, emailPassword, addKey, removeKey, ...rest }: SettingsPatch): Settings {
-    for (const [name, value] of Object.entries({ apiKey, geminiKey, emailPassword })) {
+  save({ apiKey, emailPassword, ...rest }: SettingsPatch): Settings {
+    for (const [name, value] of Object.entries({ apiKey, emailPassword })) {
       if (value !== undefined) this.store().set(`secret:${name}`, value.trim() ? encrypt(value.trim()).toString('base64') : null)
     }
     this.value = { ...this.value, ...rest }
-    if (addKey) {
-      const key = addKey.key.trim()
-      if (!key) throw new Error('Paste the key first.')
-      if (!/^(claude|gemini)-[\w.-]+$/.test(addKey.model)) throw new Error('Choose a model for this key.')
-      const id = randomUUID().slice(0, 8)
-      this.store().set(`secret:lane:${id}`, encrypt(key).toString('base64'))
-      this.value.extraKeys = [...this.value.extraKeys, { id, model: addKey.model }]
-    }
-    if (removeKey) {
-      this.store().set(`secret:lane:${removeKey}`, null)
-      this.value.extraKeys = this.value.extraKeys.filter((k) => k.id !== removeKey)
-    }
     this.value.noResponseDays = Math.max(1, Math.round(this.value.noResponseDays))
     this.value.emailSyncMinutes = Math.max(5, Math.round(this.value.emailSyncMinutes))
     this.store().set('settings', JSON.stringify(this.value))

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import type { Application, LaneState } from '@shared/types'
-import { jobCompany } from '../../lib/format'
 import { useNav } from '../../lib/nav'
 import { useAppData } from '../../lib/store'
 import { BrowserPane } from './BrowserPane'
@@ -39,23 +38,6 @@ export function ApplyScreen() {
       {!live && settings && !settings.hasApiKey && <SetupKeyCard />}
       {!live && settings?.hasApiKey && <QueueHold />}
       <LinkBox compact={live} />
-      {live && lane && lanes.length > 1 && (
-        <div className="lane-tabs" role="tablist" aria-label="Applications running at once">
-          {lanes.map((l) => {
-            const job = appOf(l, applications)
-            return (
-              <button
-                key={l.id} role="tab" aria-selected={l.id === lane.id} className={l.id === lane.id ? 'lane-tab on' : 'lane-tab'}
-                onClick={() => setChosen(l.id)}
-              >
-                <span className="lane-name">{l.name}</span>
-                <span className="lane-job">{job ? jobCompany(job) : 'Free'}</span>
-                {l.request && <span className="lane-needs" role="img" aria-label="Needs you" />}
-              </button>
-            )
-          })}
-        </div>
-      )}
       {live && lane ? (
         <div className="run">
           <BrowserPane browser={lane.browser} lane={lane.id} />

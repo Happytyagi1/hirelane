@@ -20,9 +20,7 @@ const site = await startSite()
 const claude = await startClaude(profile)
 // HIRELANE_EXE tests a packaged build instead of the source folder.
 const exe = process.env.HIRELANE_EXE
-// HIRELANE_TEST_AI=gemini runs the same test through Gemini's request format.
-const gemini = process.env.HIRELANE_TEST_AI === 'gemini'
-const keys = gemini ? { GEMINI_API_KEY: 'test-key', GEMINI_BASE_URL: claude.url, ANTHROPIC_API_KEY: '' } : { ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url }
+const keys = { ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: claude.url }
 const app = spawn(exe ?? electron, ['--remote-debugging-port=0', '--host-resolver-rules=MAP public.test 127.0.0.1', ...(exe ? [] : [root])], {
   env: { ...process.env, HIRELANE_DATA_DIR: dataDir, ...keys, HIRELANE_JOB_SITES: `${site.url}/job-sites?url=` }
 })
@@ -87,14 +85,6 @@ try {
     else waiter?.done(result)
   }
   await until('the bridge', () => evaluate('!!window.hirelane && document.querySelector("#root")?.childElementCount > 0'))
-  if (gemini) {
-    await api('saveSettings', { model: 'gemini-3.8-flash' })
-    assert.match((await api('testClaude')).message, /Using Test Gemini/)
-    // The screen read the settings at start; Settings itself would update it.
-    await evaluate('window.beforeReload = true')
-    await send('Page.reload')
-    await until('the reloaded window', () => evaluate('!window.beforeReload && !!window.hirelane && document.querySelector("#root")?.childElementCount > 0').catch(() => false))
-  }
   await screenshot('1-start')
 
   const added = await api('addLinks', `${site.url}/jobs/42?utm_source=x\nnot a link`)
@@ -256,27 +246,6 @@ try {
   await screenshot('7-company-page')
   await press('Apply', 'document.querySelector(".company-page-result")')
   await until('the looked-up job to be tried', async () => (await byPath('/closed/seen'))?.status === 'failed')
-
-  // A second key is a second lane: two applications at once, one tab each.
-  const { model } = await api('getSettings')
-  const withKey = await api('saveSettings', { addKey: { model, key: 'test-key' } })
-  assert.equal(withKey.extraKeys.length, 1)
-  assert.ok(!JSON.stringify(withKey).includes('test-key'), 'the key never comes back to the window')
-  await api('addLinks', `${site.url}/jobs/closed/wait/1\n${site.url}/jobs/closed/wait/2`)
-  const both = await until('two lanes at once', async () => {
-    const lanes = (await api('getRunState')).lanes
-    return lanes.length === 2 && lanes.every((l) => l.activeApplicationId) && lanes
-  })
-  assert.notEqual(both[0].activeApplicationId, both[1].activeApplicationId)
-  await press('Apply', 'document.querySelector("nav")')
-  await until('the lane tabs', () => evaluate('document.querySelectorAll(".lane-tab").length === 2'))
-  await screenshot('8-two-lanes')
-  await evaluate('document.querySelectorAll(".lane-tab")[1].click()')
-  await until('the second tab', () => evaluate('document.querySelectorAll(".lane-tab")[1].getAttribute("aria-selected") === "true"'))
-  await until('both waiting jobs', async () =>
-    (await api('listApplications')).filter((a) => a.url.includes('/closed/wait/') && a.status === 'failed').length === 2)
-  await api('saveSettings', { removeKey: withKey.extraKeys[0].id })
-  await until('one lane again', async () => (await api('getRunState')).lanes.length === 1)
 
   const logs = join(dataDir, 'logs')
   const names = readdirSync(logs).sort()

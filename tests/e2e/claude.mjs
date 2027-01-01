@@ -170,60 +170,10 @@ export async function startClaude(profile) {
     return [step(text, { expect })].flat().map((c, i) => ({ type: 'tool_use', id: `toolu_${histories.size}_${body.messages.length}_${i}`, ...c }))
   }
 
-  // The same script, spoken as Gemini: function calls carry signatures that must come back.
-  const geminiTurn = (body) => {
-    const turns = body.contents
-    const key = turns[0].parts.map((p) => p.text).join('\n')
-    if (!body.systemInstruction?.parts?.[0]?.text) problems.push('Gemini got no system instruction')
-    const previous = histories.get(key) ?? []
-    const sent = turns.map((t) => JSON.stringify(t))
-    if (previous.some((m, i) => m !== sent[i])) problems.push('Gemini history was edited instead of appended to')
-    histories.set(key, sent)
-    const last = turns.at(-1)
-    const before = turns.at(-2)
-    if (before) {
-      const calls = before.parts.filter((p) => p.functionCall)
-      if (calls[0] && calls[0].thoughtSignature !== `sig-${calls[0].functionCall.id}`) problems.push('A Gemini thought signature was not sent back')
-      const wanted = calls.map((p) => `${p.functionCall.id}:${p.functionCall.name}`).join()
-      const got = last.parts.filter((p) => p.functionResponse).map((p) => `${p.functionResponse.id}:${p.functionResponse.name}`).join()
-      if (wanted !== got) problems.push(`Gemini function responses do not match the calls: ${wanted} / ${got}`)
-    }
-    const text = last.parts.map((p) => p.text ?? p.functionResponse?.response?.result ?? p.functionResponse?.response?.error ?? '').join('\n')
-    const script = /\/jobs\/closed/.test(key) ? CLOSED : APPLY
-    const step = script[(turns.length - 1) / 2]
-    if (!step) throw new Error('The script has no more steps')
-    return [step(text, { expect })].flat().map((c, i) => {
-      const id = `fc_${histories.size}_${turns.length}_${i}`
-      return { functionCall: { id, name: c.name, args: c.input }, ...(i === 0 && { thoughtSignature: `sig-${id}` }) }
-    })
-  }
-
-  const gemini = (req, res, raw, body) => {
-    const json = (status, value) => { res.statusCode = status; res.setHeader('content-type', 'application/json').end(JSON.stringify(value)) }
-    if (req.headers['x-goog-api-key'] !== 'test-key') return json(400, { error: { code: 400, message: 'API key not valid.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } })
-    if (req.method === 'GET') return json(200, { name: 'models/gemini-3.8-flash', displayName: 'Test Gemini' })
-    if (raw.includes('DENIED-KEY')) return json(400, { error: { code: 400, message: 'API key not valid.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } })
-    let parts
-    try {
-      const schema = body.generationConfig?.responseJsonSchema
-      if (schema) {
-        const kind = schema.properties.requiredSkills ? 'posting' : schema.properties.paragraphs ? 'letter' : 'plan'
-        parts = [{ text: JSON.stringify(JSON_REPLIES[kind](body.contents[0].parts[0].text, profile)) }]
-      } else parts = geminiTurn(body)
-    } catch (err) {
-      problems.push(String(err.stack))
-      parts = [{ functionCall: { name: 'finish', args: { result: 'blocked', note: 'Test script failed' } } }]
-    }
-    json(200, { candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0 } })
-  }
-
   const server = createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = raw ? JSON.parse(raw) : {}
-    // Slow answers for these jobs, so two lanes are seen working at the same time.
-    if (raw.includes('/jobs/closed/wait')) await new Promise((r) => setTimeout(r, 2500))
-    if (req.url.startsWith('/v1beta/')) return gemini(req, res, raw, body)
     if (req.method === 'GET') return res.setHeader('content-type', 'application/json').end(JSON.stringify({ id: 'x', type: 'model', display_name: 'Test Claude' }))
     if (raw.includes('DENIED-KEY')) {
       res.statusCode = 401

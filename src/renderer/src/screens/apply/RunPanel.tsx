@@ -36,7 +36,7 @@ export function RunPanel({ app, run }: { app: Application; run: LaneState }) {
             <button className="btn" disabled={busy} onClick={control(() => window.hirelane.pauseRun(run.id))}><Pause size={14} aria-hidden /> Pause</button>
           )}
           {run.request?.kind !== 'review' && <button className="btn" disabled={busy} title="Stop and keep it in Pending" onClick={control(() => window.hirelane.stopRun(run.id))}><Square size={13} aria-hidden /> Stop</button>}
-          <span className="run-cost" title="Estimated AI cost for this application. Gemini is shown as free.">${run.costUsd.toFixed(2)} so far</span>
+          <span className="run-cost" title="Estimated Claude cost for this application">${run.costUsd.toFixed(2)} so far</span>
         </div>
       </div>
       <ActivityFeed entries={entries} live />
