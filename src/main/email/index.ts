@@ -41,7 +41,8 @@ export function findVerificationCode(
   hint: string,
   since: Date,
   timeoutMs: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  seen?: (line: string) => void
 ): Promise<string | null> {
-  return pollForCode(openImap, config, hint, since, timeoutMs, signal)
+  return pollForCode(openImap, config, hint, since, timeoutMs, signal, undefined, seen)
 }

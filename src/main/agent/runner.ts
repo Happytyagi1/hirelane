@@ -90,6 +90,8 @@ export class ApplicationRun {
   private emailCodes = new Set<string>()
   /** Text typed into boxes, to type again with real keys if the site did not notice it. */
   private typed = new Map<string, string>()
+  /** What the candidate typed or chose during a handoff: never changed by the agent. */
+  private theirs = new Map<string, string>()
 
   constructor(private app: Application, private ctx: RunContext) {}
 
@@ -331,8 +333,11 @@ export class ApplicationRun {
       case 'handoff': {
         ctx.log('question', 'Your turn in the browser')
         const { instructions } = input as ToolInput<'handoff'>
+        const values = async () => new Map((await browser.items().catch(() => [])).filter((i) => i.ref && i.kind !== 'password').map((i) => [i.ref!, i.value ?? '']))
+        const before = await values()
         await ctx.ask({ kind: 'handoff', title: 'Your turn', instructions })
         await browser.settle()
+        for (const [ref, value] of await values()) if (value && before.get(ref) !== value) this.theirs.set(ref, value)
         if (this.resume === 'reported') this.resume = 'settled'
         return `The candidate pressed Continue.\n${await this.look()}`
       }
@@ -377,6 +382,10 @@ export class ApplicationRun {
         if (isChoice && !item.label && !item.group && !this.answerIds.has(field.answer_id ?? '')) {
           throw new Error('This choice has no readable question. Find the question with read_page, then pass answer_id or use ask_user.')
         }
+        const mine = this.theirs.get(field.ref)
+        if (mine !== undefined && mine === item.value && field.value.trim() !== mine.trim()) {
+          throw new Error('The candidate filled this in themselves during their turn. Keep it as they wrote it.')
+        }
         this.checkField(`${item.group ?? ''} ${item.label}`, field.answer_id)
         if (isOption && field.value === 'true' && skipsResume(item.label)) throw new Error(KEEP_RESUME)
         if (!isOption && certificateAsSchool(question, field.value, this.ctx.profile)) {
@@ -394,8 +403,10 @@ export class ApplicationRun {
         }
         const choices = isList && !item.options?.includes(field.value) ? field.value.split(' | ').map((c) => c.trim()).filter(Boolean) : []
         // Some sites hide a passcode box like a password. Only a code from the email goes there.
-        const code = item.kind === 'password' && this.emailCodes.has(field.value.replace(/[\s-]/g, ''))
-        const now = code ? (await browser.fillPassword(field.ref, field.value.replace(/[\s-]/g, '')), field.value)
+        // Codes are typed with real keys, so split boxes (one per character) move on by themselves.
+        const emailed = field.value.replace(/[\s-]/g, '')
+        const code = this.emailCodes.has(emailed) && ['password', 'text', 'number', 'tel'].includes(item.kind)
+        const now = code ? (item.kind === 'password' && await browser.fillPassword(field.ref, ''), await browser.type(field.ref, emailed), field.value)
           : choices.length > 1 ? await this.chooseAll(field.ref, choices) : await browser.fill(field.ref, field.value)
         const value = isOption ? (now === 'true' ? item.label : '') : now
         if (['text', 'email', 'tel', 'url', 'number', 'textarea'].includes(item.kind) && now) this.typed.set(field.ref, now)

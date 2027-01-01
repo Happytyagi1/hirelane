@@ -31,12 +31,20 @@ export function relatesTo(mail: Pick<Envelope, 'fromName' | 'fromAddress' | 'sub
   return containsWords(shown, name) || labels.includes(key) || squash(mail.fromAddress.split('@')[0]!) === key
 }
 
-async function checkOnce(transport: MailTransport, hint: string, since: Date, checked: Set<string>): Promise<string | null> {
+/** What was seen while waiting, for the run log: sender and subject only. */
+export type SeenMail = (line: string) => void
+
+async function checkOnce(transport: MailTransport, hint: string, since: Date, checked: Set<string>, seen?: SeenMail): Promise<string | null> {
   const fresh = new Map<string, Envelope>()
   for (const folder of await transport.folders()) {
     for (const mail of await transport.envelopes(folder, since)) {
       const recent = mail.receivedAt.getTime() >= since.getTime()
-      if (recent && !checked.has(mail.id) && relatesTo(mail, hint)) fresh.set(mail.id, mail)
+      if (!recent || checked.has(mail.id)) continue
+      if (relatesTo(mail, hint)) fresh.set(mail.id, mail)
+      else {
+        checked.add(mail.id)
+        seen?.(`not about this site: ${mail.fromAddress} "${mail.subject}" in ${folder.path}`)
+      }
     }
   }
   const newestFirst = [...fresh.values()].sort((a, b) => b.receivedAt.getTime() - a.receivedAt.getTime() || b.uid - a.uid)
@@ -48,6 +56,7 @@ async function checkOnce(transport: MailTransport, hint: string, since: Date, ch
     const link = transport.links ? verificationLink(mail.subject, text, await transport.links(mail)) : null
     if (link) return link
     checked.add(mail.id)
+    seen?.(`no code or link found: ${mail.fromAddress} "${mail.subject}"`)
   }
   return null
 }
@@ -59,7 +68,8 @@ export async function pollForCode(
   since: Date,
   timeoutMs: number,
   signal?: AbortSignal,
-  pollEvery = POLL_EVERY
+  pollEvery = POLL_EVERY,
+  seen?: SeenMail
 ): Promise<string | null> {
   const timeout = AbortSignal.timeout(Math.max(0, timeoutMs))
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout
@@ -83,7 +93,7 @@ export async function pollForCode(
     try {
       const transport = await Promise.race([opening, stopped])
       while (transport && !stop.aborted) {
-        const code = await Promise.race([checkOnce(transport, hint, from, checked), stopped])
+        const code = await Promise.race([checkOnce(transport, hint, from, checked, seen), stopped])
         if (code) return code
         await pause()
       }

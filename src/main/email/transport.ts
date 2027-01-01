@@ -106,7 +106,8 @@ export async function openImap(config: EmailConfig, tls?: ConnectionOptions): Pr
         if (folder.path !== 'INBOX' && client.usable) return []
         throw err
       }
-      const uids = await client.search({ since }, { uid: true })
+      // IMAP searches by the server's calendar day, which may already be tomorrow or still yesterday here.
+      const uids = await client.search({ since: new Date(since.getTime() - 86_400_000) }, { uid: true })
       if (!Array.isArray(uids)) throw new Error('The mailbox search failed.')
       const out: Envelope[] = []
       for (let i = 0; i < uids.length; i += FETCH_CHUNK) {

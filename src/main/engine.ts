@@ -286,7 +286,12 @@ class Lane {
         },
         emailCode: async (hint, since) => {
           const config = deps.emailConfig()
-          return config ? findVerificationCode(config, hint, since, 90_000, abort.signal) : null
+          if (!config) {
+            file.write('No email account is set up, so the code cannot be read.')
+            return null
+          }
+          file.write('Looking for a code from', hint)
+          return findVerificationCode(config, hint, since, 90_000, abort.signal, (line) => file.write(`  mail ${line}`))
         }
       })
       const { result, note } = await run.run()
